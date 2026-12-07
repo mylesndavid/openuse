@@ -1,0 +1,8 @@
+node_modules/
+app/dist/
+app/build/ou-input
+app/build/icon.iconset/
+app/src/relay/
+server/data/
+cloud/.wrangler/
+.DS_Store

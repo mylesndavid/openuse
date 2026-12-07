@@ -1,0 +1,557 @@
+'use strict';
+
+const { app, BrowserWindow, ipcMain, screen, Tray, Menu, nativeImage, globalShortcut, shell, clipboard, Notification, systemPreferences } = require('electron');
+const path = require('path');
+const fs = require('fs');
+const os = require('os');
+const crypto = require('crypto');
+const { execFile } = require('child_process');
+const { Desktop } = require('./desktop');
+const { Browser } = require('./browser');
+const { Link } = require('./link');
+
+app.setName('Open Use');
+if (!app.requestSingleInstanceLock()) app.quit();
+
+const DEV = !app.isPackaged;
+const RES = DEV ? path.join(__dirname, '..', 'build') : process.resourcesPath;
+const HELPER = path.join(RES, 'ou-input');
+const ASSETS = path.join(__dirname, 'assets');
+const KILL_SHORTCUT = 'CommandOrControl+Shift+Escape';
+const CLOUD_URL = process.env.OPEN_USE_CLOUD || 'https://openuse.sh';
+
+// ---------------- Config ----------------
+const CONFIG_FILE = path.join(app.getPath('userData'), 'config.json');
+function computerName() {
+  try { return require('child_process').execFileSync('/usr/sbin/scutil', ['--get', 'ComputerName']).toString().trim(); } catch { return os.hostname().replace(/\.local$/, '').replace(/-/g, ' '); }
+}
+const defaults = () => ({
+  deviceId: 'mac_' + crypto.randomBytes(6).toString('hex'),
+  deviceName: computerName(),
+  enabled: false,
+  enabledUntil: null,
+  capabilities: { desktop: true, browser: true },
+  overlay: true,
+  server: { mode: 'cloud', url: '', ownerKey: '' },
+  cloud: { ownerKey: '', account: '' },
+  builtin: { port: 7171, shareOnNetwork: false, ownerKey: '' },
+});
+let config = defaults();
+try {
+  const saved = JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8'));
+  config = { ...config, ...saved, capabilities: { ...config.capabilities, ...saved.capabilities }, server: { ...config.server, ...saved.server }, builtin: { ...config.builtin, ...saved.builtin }, cloud: { ...config.cloud, ...saved.cloud } };
+} catch {}
+const saveConfig = () => {
+  fs.mkdirSync(path.dirname(CONFIG_FILE), { recursive: true });
+  fs.writeFileSync(CONFIG_FILE, JSON.stringify(config, null, 2), { mode: 0o600 });
+};
+if (!config.builtin.ownerKey) config.builtin.ownerKey = 'ouk_' + crypto.randomBytes(30).toString('base64url');
+saveConfig();
+
+// ---------------- State ----------------
+let win = null;
+let overlay = null;
+let tray = null;
+let relay = null;
+let relayError = null;
+let offTimer = null;
+const thumbs = new Map(); // call id -> data URL
+const localLog = []; // calls run on this computer
+let lastShot = null; // { dataUrl, at, agent }
+let permissions = { accessibility: false, screenRecording: false };
+
+const desktop = new Desktop({ helperPath: HELPER, onPointer: (p) => showOverlayPointer(p) });
+const browser = new Browser({ profileDir: path.join(app.getPath('userData'), 'browser-profile') });
+
+const link = new Link({
+  getDevice: () => ({
+    id: config.deviceId,
+    name: config.deviceName,
+    model: macModel(),
+    os: `macOS ${os.release()}`,
+    capabilities: Object.entries(config.capabilities).filter(([, v]) => v).map(([k]) => k),
+    displays: desktop.displays().map((d) => ({ index: d.index, width: d.width, height: d.height })),
+  }),
+  isEnabled: () => config.enabled,
+  execute: runCall,
+});
+link.on('status', () => pushState());
+link.on('remote-disable', () => setEnabled(false, { reason: 'Turned off from another computer' }));
+
+function serverTarget() {
+  if (config.server.mode === 'cloud') return { url: CLOUD_URL, key: config.cloud.ownerKey };
+  if (config.server.mode === 'remote') return { url: config.server.url, key: config.server.ownerKey };
+  return { url: `http://127.0.0.1:${config.builtin.port}`, key: config.builtin.ownerKey };
+}
+
+async function api(method, p, body) {
+  const { url, key } = serverTarget();
+  if (!url || !key) throw new Error('No server configured.');
+  const res = await fetch(url.replace(/\/+$/, '') + p, {
+    method,
+    headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+    body: body ? JSON.stringify(body) : undefined,
+    signal: AbortSignal.timeout(8000),
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(json.error || `Server answered ${res.status}`);
+  return json;
+}
+
+// ---------------- Relay (built-in) ----------------
+async function startRelay() {
+  await stopRelay();
+  relayError = null;
+  if (config.server.mode !== 'builtin') return;
+  const { createRelay } = require('./relay/relay');
+  relay = createRelay({ dataDir: path.join(app.getPath('userData'), 'relay'), ownerKey: config.builtin.ownerKey, log: console });
+  relay.on((e) => {
+    if (e.type === 'activity' || e.type === 'devices') scheduleRemotePush();
+  });
+  try {
+    await relay.listen(config.builtin.port, config.builtin.shareOnNetwork ? '0.0.0.0' : '127.0.0.1');
+  } catch (err) {
+    relayError = err.code === 'EADDRINUSE' ? `Port ${config.builtin.port} is already in use.` : err.message;
+    relay = null;
+  }
+}
+async function stopRelay() {
+  if (relay) await relay.close().catch(() => {});
+  relay = null;
+}
+
+// Plug-and-play: the first launch creates a private Open Use Cloud account for this person.
+let cloudError = null;
+async function ensureCloudAccount() {
+  if (config.server.mode !== 'cloud' || config.cloud.ownerKey) return;
+  try {
+    const res = await fetch(CLOUD_URL + '/api/accounts', { method: 'POST', signal: AbortSignal.timeout(10000) });
+    const body = await res.json();
+    if (!res.ok) throw new Error(body.error || `openuse.sh answered ${res.status}`);
+    config.cloud = { ownerKey: body.ownerKey, account: body.account };
+    saveConfig();
+    cloudError = null;
+  } catch (err) {
+    cloudError = `Couldn't reach openuse.sh (${err.message}).`;
+    setTimeout(() => connect(), 15000);
+  }
+}
+
+async function connect() {
+  await startRelay();
+  await ensureCloudAccount();
+  const t = serverTarget();
+  link.connect(t.url, t.key);
+}
+
+// ---------------- Calls ----------------
+const DESKTOP_TOOLS = new Set(['screenshot', 'click', 'move_mouse', 'drag', 'scroll', 'type_text', 'press_keys', 'open_app', 'list_windows']);
+
+async function runCall(msg) {
+  const scope = DESKTOP_TOOLS.has(msg.tool) ? 'desktop' : 'browser';
+  if (!config.capabilities[scope]) throw new Error(`${scope === 'desktop' ? 'Desktop' : 'Browser'} control is turned off on this computer.`);
+  const entry = { id: msg.id, at: Date.now(), tool: msg.tool, agent: msg.agent?.name || 'Agent', status: 'running', args: msg.args };
+  localLog.push(entry);
+  if (localLog.length > 200) localLog.shift();
+  showOverlay(entry.agent, describe(msg.tool, msg.args));
+  pushToRenderer('activity:local', entry);
+  try {
+    const out = scope === 'desktop' ? await desktop.run(msg.tool, msg.args) : await browser.run(msg.tool, msg.args);
+    if (out.shot) {
+      const thumb = nativeImage.createFromBuffer(out.shot.image).resize({ width: 480, quality: 'good' }).toDataURL();
+      thumbs.set(msg.id, thumb);
+      if (thumbs.size > 120) thumbs.delete(thumbs.keys().next().value);
+      lastShot = { dataUrl: thumb, at: Date.now(), agent: entry.agent, tool: msg.tool };
+      entry.thumb = thumb;
+    }
+    entry.status = 'ok';
+    return out.content;
+  } catch (err) {
+    entry.status = 'error';
+    entry.error = err.message;
+    throw err;
+  } finally {
+    entry.ms = Date.now() - entry.at;
+    pushToRenderer('activity:local', entry);
+    pushState();
+  }
+}
+
+function describe(tool, a = {}) {
+  switch (tool) {
+    case 'screenshot': return 'Looking at the screen';
+    case 'click': return a.clicks > 1 ? 'Double-clicking' : a.button === 'right' ? 'Right-clicking' : 'Clicking';
+    case 'move_mouse': return 'Moving the pointer';
+    case 'drag': return 'Dragging';
+    case 'scroll': return 'Scrolling';
+    case 'type_text': return 'Typing';
+    case 'press_keys': return `Pressing ${a.keys}`;
+    case 'open_app': return `Opening ${a.name || a.target}`;
+    case 'list_windows': return 'Reading windows';
+    case 'browser_open': return `Opening ${String(a.url || '').replace(/^https?:\/\//, '').slice(0, 40)}`;
+    case 'browser_snapshot': return 'Reading the page';
+    case 'browser_click': return 'Clicking in the browser';
+    case 'browser_type': return 'Typing in the browser';
+    case 'browser_screenshot': return 'Looking at the browser';
+    default: return tool.replace(/_/g, ' ');
+  }
+}
+
+// ---------------- Enable / disable ----------------
+function setEnabled(on, { minutes = null, reason = null } = {}) {
+  config.enabled = !!on;
+  clearTimeout(offTimer);
+  config.enabledUntil = on && minutes ? Date.now() + minutes * 60_000 : null;
+  if (config.enabledUntil) offTimer = setTimeout(() => setEnabled(false, { reason: 'Timer ended' }), minutes * 60_000);
+  saveConfig();
+  link.pushState();
+  if (!on) {
+    hideOverlay(true);
+    if (reason) notify('Use is off', reason);
+  }
+  updateTray();
+  pushState();
+}
+
+// ---------------- Overlay ----------------
+let overlayIdle = null;
+function createOverlay() {
+  const d = screen.getPrimaryDisplay();
+  overlay = new BrowserWindow({
+    x: d.bounds.x,
+    y: d.bounds.y,
+    width: d.bounds.width,
+    height: d.bounds.height,
+    title: 'Open Use Overlay',
+    transparent: true,
+    frame: false,
+    hasShadow: false,
+    focusable: false,
+    resizable: false,
+    movable: false,
+    show: false,
+    skipTaskbar: true,
+    enableLargerThanScreen: true,
+    webPreferences: { preload: path.join(__dirname, 'preload-overlay.js') },
+  });
+  overlay.setIgnoreMouseEvents(true);
+  overlay.setAlwaysOnTop(true, 'screen-saver');
+  overlay.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  overlay.setContentProtection(true); // never appears in screenshots the agent takes
+  overlay.loadFile(path.join(__dirname, 'renderer', 'overlay.html'));
+  overlay.webContents.on('render-process-gone', (_e, d) => {
+    console.warn('[open-use] overlay renderer gone:', d.reason);
+    setTimeout(() => overlay && !overlay.isDestroyed() && overlay.reload(), 500);
+  });
+}
+function showOverlay(agent, label) {
+  if (!config.overlay || !overlay) return;
+  if (!overlay.isVisible()) overlay.showInactive();
+  sendOverlay({ type: 'active', agent, label, shortcut: '⌘⇧⎋' });
+  clearTimeout(overlayIdle);
+  overlayIdle = setTimeout(() => hideOverlay(), 4500);
+}
+function showOverlayPointer(p) {
+  if (!overlay || !config.overlay) return;
+  const d = screen.getPrimaryDisplay().bounds;
+  const local = p.x !== undefined ? { ...p, x: p.x - d.x, y: p.y - d.y, toX: p.toX !== undefined ? p.toX - d.x : undefined, toY: p.toY !== undefined ? p.toY - d.y : undefined } : p;
+  sendOverlay({ type: 'pointer', ...local });
+}
+function hideOverlay(now = false) {
+  if (!overlay) return;
+  sendOverlay({ type: 'idle' });
+  setTimeout(() => overlay && overlay.hide(), now ? 50 : 600);
+}
+
+// ---------------- Window ----------------
+function createWindow() {
+  win = new BrowserWindow({
+    width: 1120,
+    height: 760,
+    minWidth: 880,
+    minHeight: 600,
+    title: 'Open Use',
+    titleBarStyle: 'hiddenInset',
+    trafficLightPosition: { x: 18, y: 18 },
+    vibrancy: 'sidebar',
+    visualEffectState: 'followWindow',
+    backgroundColor: '#00000000',
+    show: false,
+    icon: path.join(ASSETS, 'icon.png'),
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: false },
+  });
+  win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+  win.once('ready-to-show', () => win.show());
+  win.webContents.on('render-process-gone', (_e, d) => {
+    console.warn('[open-use] window renderer gone:', d.reason);
+    setTimeout(() => win && !win.isDestroyed() && win.reload(), 500);
+  });
+  win.on('close', (e) => {
+    if (!app.isQuitting) {
+      e.preventDefault();
+      win.hide();
+    }
+  });
+}
+
+function pushToRenderer(channel, payload) {
+  try {
+    if (win && !win.isDestroyed() && !win.webContents.isCrashed()) win.webContents.send(channel, payload);
+  } catch {}
+}
+function sendOverlay(msg) {
+  try {
+    if (overlay && !overlay.isDestroyed() && !overlay.webContents.isCrashed()) overlay.webContents.send('overlay', msg);
+  } catch {}
+}
+
+let remoteTimer = null;
+function scheduleRemotePush() {
+  clearTimeout(remoteTimer);
+  remoteTimer = setTimeout(pushState, 150);
+}
+
+async function snapshotState() {
+  let devices = [], tokens = [], activity = [], serverError = null;
+  try {
+    [devices, tokens, activity] = await Promise.all([
+      api('GET', '/api/devices').then((r) => r.devices),
+      api('GET', '/api/tokens').then((r) => r.tokens),
+      api('GET', '/api/activity').then((r) => r.activity),
+    ]);
+  } catch (err) {
+    serverError = err.message;
+  }
+  for (const a of activity) if (thumbs.has(a.id)) a.thumb = thumbs.get(a.id);
+  return {
+    device: link.getDevice(),
+    enabled: config.enabled,
+    enabledUntil: config.enabledUntil,
+    capabilities: config.capabilities,
+    overlay: config.overlay,
+    link: { status: link.status, error: link.error },
+    server: {
+      mode: config.server.mode,
+      url: config.server.url,
+      hasRemoteKey: !!config.server.ownerKey,
+      port: config.builtin.port,
+      shareOnNetwork: config.builtin.shareOnNetwork,
+      relayError: relayError || cloudError,
+      cloudUrl: CLOUD_URL,
+      error: serverError,
+      mcpUrls: mcpUrls(),
+    },
+    permissions,
+    devices,
+    tokens,
+    activity: activity.slice().reverse(),
+    lastShot,
+    shortcut: '⌘⇧⎋',
+  };
+}
+
+let pushing = false, pushAgain = false;
+async function pushState() {
+  if (pushing) { pushAgain = true; return; }
+  pushing = true;
+  try {
+    const s = await snapshotState();
+    pushToRenderer('state', s);
+    updateTray();
+  } finally {
+    pushing = false;
+    if (pushAgain) { pushAgain = false; pushState(); }
+  }
+}
+
+function mcpUrls() {
+  if (config.server.mode === 'cloud') return [{ label: 'Open Use Cloud', url: CLOUD_URL + '/mcp' }];
+  if (config.server.mode === 'remote') return [{ label: 'Your server', url: config.server.url.replace(/\/+$/, '') + '/mcp' }];
+  const port = config.builtin.port;
+  const urls = [{ label: 'This Mac', url: `http://127.0.0.1:${port}/mcp` }];
+  if (config.builtin.shareOnNetwork) {
+    for (const addrs of Object.values(os.networkInterfaces())) {
+      for (const a of addrs || []) {
+        if (a.family !== 'IPv4' || a.internal) continue;
+        const tail = a.address.startsWith('100.');
+        urls.push({ label: tail ? 'Tailscale' : 'Local network', url: `http://${a.address}:${port}/mcp` });
+      }
+    }
+  }
+  return urls;
+}
+
+let modelCache = null;
+function macModel() {
+  if (modelCache) return modelCache;
+  let m = '';
+  try { m = require('child_process').execFileSync('/usr/sbin/sysctl', ['-n', 'hw.model']).toString().trim(); } catch {}
+  let name = '';
+  try { name = require('child_process').execFileSync('/usr/sbin/system_profiler', ['SPHardwareDataType', '-detailLevel', 'mini'], { timeout: 4000 }).toString().match(/Model Name:\s*(.+)/)?.[1]?.trim() || ''; } catch {}
+  modelCache = name || (/Macmini/i.test(m) ? 'Mac mini' : /MacBookPro/i.test(m) ? 'MacBook Pro' : /MacBookAir/i.test(m) ? 'MacBook Air' : /iMac/i.test(m) ? 'iMac' : /MacPro/i.test(m) ? 'Mac Pro' : 'Mac');
+  return modelCache;
+}
+
+async function refreshPermissions(opts) {
+  try {
+    const r = await desktop.permissions(opts);
+    permissions = { accessibility: !!r.accessibility, screenRecording: !!r.screenRecording };
+  } catch {
+    permissions = {
+      accessibility: systemPreferences.isTrustedAccessibilityClient(false),
+      screenRecording: systemPreferences.getMediaAccessStatus('screen') === 'granted',
+    };
+  }
+  return permissions;
+}
+
+function notify(title, body) {
+  if (Notification.isSupported()) new Notification({ title, body, silent: true }).show();
+}
+
+// ---------------- Tray ----------------
+function updateTray() {
+  if (!tray) return;
+  tray.setImage(trayIcon(config.enabled));
+  tray.setToolTip(config.enabled ? 'Open Use — Use is on' : 'Open Use — Use is off');
+  tray.setContextMenu(
+    Menu.buildFromTemplate([
+      { label: config.enabled ? 'Use is on' : 'Use is off', enabled: false },
+      { label: config.enabled ? 'Turn off' : 'Turn on', accelerator: config.enabled ? KILL_SHORTCUT : undefined, click: () => setEnabled(!config.enabled) },
+      { label: 'Turn on for 1 hour', visible: !config.enabled, click: () => setEnabled(true, { minutes: 60 }) },
+      { type: 'separator' },
+      { label: 'Open Open Use', click: () => { win.show(); win.focus(); } },
+      { type: 'separator' },
+      { label: 'Quit', role: 'quit' },
+    ])
+  );
+}
+function trayIcon(on) {
+  const file = path.join(ASSETS, on ? 'trayOnTemplate.png' : 'trayTemplate.png');
+  const img = fs.existsSync(file) ? nativeImage.createFromPath(file) : nativeImage.createEmpty();
+  img.setTemplateImage(true);
+  return img;
+}
+
+// ---------------- IPC ----------------
+ipcMain.handle('state', () => snapshotState());
+ipcMain.handle('set-enabled', (_e, on, minutes) => setEnabled(on, { minutes }));
+ipcMain.handle('set-capability', (_e, name, on) => {
+  config.capabilities[name] = !!on;
+  saveConfig();
+  link.pushState();
+  pushState();
+});
+ipcMain.handle('set-overlay', (_e, on) => { config.overlay = !!on; saveConfig(); pushState(); });
+ipcMain.handle('rename', (_e, name) => {
+  config.deviceName = String(name).trim().slice(0, 40) || config.deviceName;
+  saveConfig();
+  link.pushState();
+  pushState();
+});
+ipcMain.handle('create-token', async (_e, body) => {
+  const r = await api('POST', '/api/tokens', body);
+  pushState();
+  return r;
+});
+ipcMain.handle('revoke-token', async (_e, id) => { await api('DELETE', `/api/tokens/${id}`); pushState(); });
+ipcMain.handle('disable-device', async (_e, id) => {
+  if (id === config.deviceId) return setEnabled(false);
+  await api('POST', `/api/devices/${id}/disable`);
+  pushState();
+});
+ipcMain.handle('forget-device', async (_e, id) => { await api('DELETE', `/api/devices/${id}`); pushState(); });
+ipcMain.handle('permissions', async (_e, which) => {
+  if (which === 'accessibility') {
+    await refreshPermissions({ prompt: true });
+    if (!permissions.accessibility) shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility');
+  } else if (which === 'screen') {
+    await refreshPermissions({ requestScreen: true });
+    if (!permissions.screenRecording) shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture');
+  } else {
+    await refreshPermissions();
+  }
+  pushState();
+  return permissions;
+});
+ipcMain.handle('set-server', async (_e, s) => {
+  if (s.mode === 'remote') {
+    config.server = { mode: 'remote', url: String(s.url || '').trim().replace(/\/+$/, ''), ownerKey: s.ownerKey ? String(s.ownerKey).trim() : config.server.ownerKey };
+  } else if (s.mode === 'cloud') {
+    config.server.mode = 'cloud';
+    if (s.ownerKey) {
+      const k = String(s.ownerKey).trim();
+      if (!/^ouk_[A-Za-z0-9]{12}_[A-Za-z0-9]+$/.test(k)) throw new Error('That doesn’t look like an Open Use owner key.');
+      config.cloud = { ownerKey: k, account: k.split('_')[1] };
+    }
+  } else if (s.mode === 'builtin') {
+    config.server.mode = 'builtin';
+  }
+  if (typeof s.shareOnNetwork === 'boolean') config.builtin.shareOnNetwork = s.shareOnNetwork;
+  saveConfig();
+  await connect();
+  setTimeout(pushState, 400);
+});
+ipcMain.handle('owner-key', () => serverTarget().key);
+ipcMain.handle('copy', (_e, text) => clipboard.writeText(String(text)));
+ipcMain.handle('open-external', (_e, url) => { if (/^https?:|^x-apple/.test(url)) shell.openExternal(url); });
+ipcMain.handle('test-desktop', async () => {
+  const { shot } = await desktop.screenshotContent(1);
+  return nativeImage.createFromBuffer(shot.image).resize({ width: 640 }).toDataURL();
+});
+
+// ---------------- Lifecycle ----------------
+app.on('second-instance', () => { if (win) { win.show(); win.focus(); } });
+app.on('activate', () => win && win.show());
+app.on('before-quit', () => (app.isQuitting = true));
+app.on('will-quit', () => {
+  globalShortcut.unregisterAll();
+  desktop.stop();
+  browser.stop();
+  link.close();
+  stopRelay();
+});
+
+app.whenReady().then(async () => {
+  if (process.platform === 'darwin' && fs.existsSync(path.join(ASSETS, 'icon.png'))) app.dock.setIcon(path.join(ASSETS, 'icon.png'));
+  createWindow();
+  createOverlay();
+  tray = new Tray(trayIcon(config.enabled));
+  tray.on('click', () => tray.popUpContextMenu());
+  updateTray();
+
+  globalShortcut.register(KILL_SHORTCUT, () => {
+    if (config.enabled) setEnabled(false, { reason: `Turned off with ${'⌘⇧⎋'}. Agents can't control this Mac.` });
+  });
+
+  if (config.enabledUntil) {
+    const left = config.enabledUntil - Date.now();
+    if (left <= 0) config.enabled = false;
+    else offTimer = setTimeout(() => setEnabled(false, { reason: 'Timer ended' }), left);
+  }
+
+  await refreshPermissions();
+  await connect();
+  setInterval(pushState, 5000);
+  setInterval(async () => {
+    const before = JSON.stringify(permissions);
+    await refreshPermissions();
+    if (JSON.stringify(permissions) !== before) pushState();
+  }, 4000);
+
+  // Dev hook: render the UI to a PNG without a visible display (used for design QA).
+  if (process.env.OPEN_USE_CAPTURE) {
+    const [dir, list] = process.env.OPEN_USE_CAPTURE.split('#');
+    setTimeout(async () => {
+      if (process.env.OPEN_USE_EVAL) fs.writeFileSync(path.join(dir, 'eval.json'), JSON.stringify(await win.webContents.executeJavaScript(process.env.OPEN_USE_EVAL)));
+      for (const view of (list || 'computer').split(',')) {
+        await win.webContents.executeJavaScript(`window.__go && window.__go(${JSON.stringify(view)})`);
+        await new Promise((r) => setTimeout(r, 1200));
+        const img = await win.webContents.capturePage();
+        fs.writeFileSync(path.join(dir, `${view}.png`), img.toPNG());
+        await win.webContents.executeJavaScript(`window.__go && window.__go('close-modal')`).catch(() => {});
+      }
+      if (!process.env.OPEN_USE_KEEP) { app.isQuitting = true; app.quit(); }
+    }, Number(process.env.OPEN_USE_CAPTURE_DELAY || 3500));
+  }
+});

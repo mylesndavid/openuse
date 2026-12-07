@@ -1,0 +1,188 @@
+'use strict';
+
+// Desktop control: screenshots via `screencapture`, input via the ou-input helper.
+// Agents see screenshots scaled to display points (capped at 1568px wide), and all
+// coordinates they send are in that image space.
+
+const { spawn, execFile } = require('child_process');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const readline = require('readline');
+const { screen, nativeImage } = require('electron');
+
+const MAX_WIDTH = 1568;
+
+class Desktop {
+  constructor({ helperPath, onPointer }) {
+    this.helperPath = helperPath;
+    this.onPointer = onPointer || (() => {});
+    this.proc = null;
+    this.seq = 0;
+    this.waiting = new Map();
+    this.frames = new Map(); // display index -> { scale, originX, originY, width, height }
+  }
+
+  _ensure() {
+    if (this.proc && !this.proc.killed) return;
+    this.proc = spawn(this.helperPath, [], { stdio: ['pipe', 'pipe', 'inherit'] });
+    readline.createInterface({ input: this.proc.stdout }).on('line', (line) => {
+      let msg;
+      try { msg = JSON.parse(line); } catch { return; }
+      const w = this.waiting.get(msg.id);
+      if (!w) return;
+      this.waiting.delete(msg.id);
+      msg.ok ? w.resolve(msg) : w.reject(new Error(msg.error || 'Input helper failed'));
+    });
+    this.proc.on('exit', () => {
+      for (const w of this.waiting.values()) w.reject(new Error('Input helper exited'));
+      this.waiting.clear();
+      this.proc = null;
+    });
+  }
+
+  send(op, args = {}) {
+    this._ensure();
+    const id = ++this.seq;
+    return new Promise((resolve, reject) => {
+      this.waiting.set(id, { resolve, reject });
+      this.proc.stdin.write(JSON.stringify({ id, op, ...args }) + '\n');
+      setTimeout(() => {
+        if (this.waiting.delete(id)) reject(new Error(`Input helper timed out on ${op}`));
+      }, 30_000);
+    });
+  }
+
+  permissions({ prompt = false, requestScreen = false } = {}) {
+    return this.send('status', { prompt, requestScreen });
+  }
+
+  displays() {
+    const primary = screen.getPrimaryDisplay();
+    return [primary, ...screen.getAllDisplays().filter((d) => d.id !== primary.id)].map((d, i) => ({
+      index: i + 1,
+      width: d.bounds.width,
+      height: d.bounds.height,
+      x: d.bounds.x,
+      y: d.bounds.y,
+      scaleFactor: d.scaleFactor,
+    }));
+  }
+
+  // Map agent coordinates (image space of the last screenshot of `display`) to global points.
+  toGlobal(x, y, display = 1) {
+    const d = this.displays()[display - 1] || this.displays()[0];
+    const f = this.frames.get(display) || { scale: 1 };
+    return { x: d.x + Number(x) / f.scale, y: d.y + Number(y) / f.scale };
+  }
+
+  async screenshot({ display = 1 } = {}) {
+    const d = this.displays()[display - 1];
+    if (!d) throw new Error(`No display ${display}. This computer has ${this.displays().length}.`);
+    const file = path.join(os.tmpdir(), `open-use-shot-${process.pid}-${Date.now()}.png`);
+    await new Promise((resolve, reject) =>
+      execFile('/usr/sbin/screencapture', ['-x', '-C', '-t', 'png', '-D', String(display), file], (err) => (err ? reject(err) : resolve()))
+    );
+    let img = nativeImage.createFromPath(file);
+    fs.rm(file, () => {});
+    if (img.isEmpty()) throw new Error('Screenshot failed. Grant Screen Recording to Open Use in System Settings → Privacy & Security.');
+
+    const targetW = Math.min(d.width, MAX_WIDTH);
+    const scale = targetW / d.width; // image px per point
+    img = img.resize({ width: targetW, quality: 'best' });
+    const size = img.getSize();
+    this.frames.set(display, { scale, width: size.width, height: size.height });
+    const jpeg = img.toJPEG(82);
+    return { image: jpeg, width: size.width, height: size.height, scale, display };
+  }
+
+  async screenshotContent(display = 1, note) {
+    const shot = await this.screenshot({ display });
+    const front = await this.send('frontmost').catch(() => ({}));
+    return {
+      shot,
+      content: [
+        { type: 'image', data: shot.image.toString('base64'), mimeType: 'image/jpeg' },
+        { type: 'text', text: `${note ? note + ' ' : ''}Display ${display}: ${shot.width}×${shot.height}. Frontmost app: ${front.app || 'unknown'}. Use these image coordinates for click, drag and scroll.` },
+      ],
+    };
+  }
+
+  async run(tool, args) {
+    const display = Number(args.display || 1);
+    const after = async (note, extra = {}) => {
+      if (!args.screenshot) return { content: [{ type: 'text', text: note }], ...extra };
+      await sleep(350);
+      const s = await this.screenshotContent(display, note);
+      return { content: s.content, shot: s.shot, ...extra };
+    };
+
+    switch (tool) {
+      case 'screenshot': {
+        const s = await this.screenshotContent(display);
+        return { content: s.content, shot: s.shot };
+      }
+      case 'click': {
+        const p = this.toGlobal(args.x, args.y, display);
+        this.onPointer({ kind: 'click', ...p });
+        await this.send('click', { x: p.x, y: p.y, button: args.button || 'left', clicks: args.clicks || 1, modifiers: args.modifiers || [] });
+        return after(`Clicked ${args.button || 'left'}${(args.clicks || 1) > 1 ? ` ×${args.clicks}` : ''} at (${args.x}, ${args.y}).`, { point: p });
+      }
+      case 'move_mouse': {
+        const p = this.toGlobal(args.x, args.y, display);
+        this.onPointer({ kind: 'move', ...p });
+        await this.send('move', p);
+        return after(`Pointer at (${args.x}, ${args.y}).`, { point: p });
+      }
+      case 'drag': {
+        const a = this.toGlobal(args.from_x, args.from_y, display);
+        const b = this.toGlobal(args.to_x, args.to_y, display);
+        this.onPointer({ kind: 'drag', ...a, toX: b.x, toY: b.y });
+        await this.send('drag', { fromX: a.x, fromY: a.y, toX: b.x, toY: b.y });
+        return after(`Dragged from (${args.from_x}, ${args.from_y}) to (${args.to_x}, ${args.to_y}).`, { point: b });
+      }
+      case 'scroll': {
+        const req = { dx: Number(args.dx || 0), dy: args.dy === undefined ? 5 : Number(args.dy) };
+        if (args.x !== undefined && args.y !== undefined) {
+          Object.assign(req, this.toGlobal(args.x, args.y, display));
+          this.onPointer({ kind: 'scroll', x: req.x, y: req.y });
+        }
+        await this.send('scroll', req);
+        return after(`Scrolled dy=${req.dy} dx=${req.dx}.`);
+      }
+      case 'type_text':
+        this.onPointer({ kind: 'type' });
+        await this.send('type', { text: String(args.text) });
+        return after(`Typed ${String(args.text).length} characters.`);
+      case 'press_keys':
+        this.onPointer({ kind: 'keys', label: args.keys });
+        await this.send('keys', { keys: String(args.keys) });
+        return after(`Pressed ${args.keys}.`);
+      case 'open_app': {
+        const argv = args.target ? (args.name ? ['-a', args.name, args.target] : [args.target]) : ['-a', String(args.name || '')];
+        if (!args.target && !args.name) throw new Error('Pass name or target.');
+        await new Promise((resolve, reject) =>
+          execFile('/usr/bin/open', argv, (err, _o, stderr) => (err ? reject(new Error(stderr.trim() || err.message)) : resolve()))
+        );
+        await sleep(900);
+        return after(`Opened ${args.name || args.target}.`);
+      }
+      case 'list_windows': {
+        const { windows } = await this.send('windows');
+        const f = this.frames.get(1) || { scale: Math.min(1, MAX_WIDTH / this.displays()[0].width) };
+        const rows = windows.map((w) => ({ app: w.app, title: w.title, x: Math.round(w.x * f.scale), y: Math.round(w.y * f.scale), width: Math.round(w.width * f.scale), height: Math.round(w.height * f.scale) }));
+        return { content: [{ type: 'text', text: JSON.stringify(rows, null, 2) }] };
+      }
+      default:
+        throw new Error(`Unknown desktop tool ${tool}`);
+    }
+  }
+
+  stop() {
+    if (this.proc) this.proc.kill();
+  }
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+module.exports = { Desktop };

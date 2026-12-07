@@ -1,0 +1,29 @@
+'use strict';
+
+const { contextBridge, ipcRenderer } = require('electron');
+
+const on = (channel) => (fn) => {
+  const handler = (_e, payload) => fn(payload);
+  ipcRenderer.on(channel, handler);
+  return () => ipcRenderer.removeListener(channel, handler);
+};
+
+contextBridge.exposeInMainWorld('ou', {
+  state: () => ipcRenderer.invoke('state'),
+  setEnabled: (on, minutes) => ipcRenderer.invoke('set-enabled', on, minutes),
+  setCapability: (name, on) => ipcRenderer.invoke('set-capability', name, on),
+  setOverlay: (on) => ipcRenderer.invoke('set-overlay', on),
+  rename: (name) => ipcRenderer.invoke('rename', name),
+  createToken: (body) => ipcRenderer.invoke('create-token', body),
+  revokeToken: (id) => ipcRenderer.invoke('revoke-token', id),
+  disableDevice: (id) => ipcRenderer.invoke('disable-device', id),
+  forgetDevice: (id) => ipcRenderer.invoke('forget-device', id),
+  permissions: (which) => ipcRenderer.invoke('permissions', which),
+  setServer: (s) => ipcRenderer.invoke('set-server', s),
+  ownerKey: () => ipcRenderer.invoke('owner-key'),
+  copy: (text) => ipcRenderer.invoke('copy', text),
+  openExternal: (url) => ipcRenderer.invoke('open-external', url),
+  testDesktop: () => ipcRenderer.invoke('test-desktop'),
+  onState: on('state'),
+  onLocalActivity: on('activity:local'),
+});

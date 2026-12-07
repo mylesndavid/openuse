@@ -1,0 +1,256 @@
+// ou-input: tiny macOS input helper for Open Use.
+// Reads one JSON request per line on stdin, writes one JSON response per line on stdout.
+// Coordinates are global display points (top-left of the main display is 0,0).
+
+import Foundation
+import CoreGraphics
+import ApplicationServices
+import AppKit
+
+setvbuf(stdout, nil, _IOLBF, 0)
+
+let source = CGEventSource(stateID: .hidSystemState)
+
+func reply(_ id: Any?, _ ok: Bool, _ payload: [String: Any] = [:]) {
+    var obj = payload
+    obj["id"] = id ?? NSNull()
+    obj["ok"] = ok
+    if let data = try? JSONSerialization.data(withJSONObject: obj), let s = String(data: data, encoding: .utf8) {
+        print(s)
+    }
+}
+
+func num(_ v: Any?, _ fallback: Double = 0) -> Double {
+    if let d = v as? Double { return d }
+    if let i = v as? Int { return Double(i) }
+    if let n = v as? NSNumber { return n.doubleValue }
+    return fallback
+}
+
+func currentPos() -> CGPoint { CGEvent(source: nil)?.location ?? .zero }
+
+func flags(_ mods: [String]) -> CGEventFlags {
+    var f: CGEventFlags = []
+    for m in mods {
+        switch m.lowercased() {
+        case "cmd", "command", "meta", "super": f.insert(.maskCommand)
+        case "shift": f.insert(.maskShift)
+        case "option", "opt", "alt": f.insert(.maskAlternate)
+        case "ctrl", "control": f.insert(.maskControl)
+        case "fn": f.insert(.maskSecondaryFn)
+        default: break
+        }
+    }
+    return f
+}
+
+func post(_ e: CGEvent?) { e?.post(tap: .cghidEventTap) }
+
+func move(to p: CGPoint) {
+    post(CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: p, mouseButton: .left))
+}
+
+// Smooth, human-ish glide so the user can follow what the agent does.
+func glide(to target: CGPoint, duration: Double = 0.18) {
+    let start = currentPos()
+    let steps = max(6, Int(duration * 90))
+    for i in 1...steps {
+        let t = Double(i) / Double(steps)
+        let e = t < 0.5 ? 2 * t * t : 1 - pow(-2 * t + 2, 2) / 2
+        move(to: CGPoint(x: start.x + (target.x - start.x) * e, y: start.y + (target.y - start.y) * e))
+        usleep(UInt32(duration * 1_000_000 / Double(steps)))
+    }
+}
+
+func click(at p: CGPoint, button: String, count: Int, mods: [String]) {
+    let (down, up, btn): (CGEventType, CGEventType, CGMouseButton) = {
+        switch button {
+        case "right": return (.rightMouseDown, .rightMouseUp, .right)
+        case "middle": return (.otherMouseDown, .otherMouseUp, .center)
+        default: return (.leftMouseDown, .leftMouseUp, .left)
+        }
+    }()
+    let f = flags(mods)
+    for i in 1...max(1, count) {
+        let d = CGEvent(mouseEventSource: source, mouseType: down, mouseCursorPosition: p, mouseButton: btn)
+        d?.setIntegerValueField(.mouseEventClickState, value: Int64(i))
+        d?.flags = f
+        post(d)
+        usleep(18_000)
+        let u = CGEvent(mouseEventSource: source, mouseType: up, mouseCursorPosition: p, mouseButton: btn)
+        u?.setIntegerValueField(.mouseEventClickState, value: Int64(i))
+        u?.flags = f
+        post(u)
+        usleep(40_000)
+    }
+}
+
+func drag(from a: CGPoint, to b: CGPoint) {
+    glide(to: a)
+    post(CGEvent(mouseEventSource: source, mouseType: .leftMouseDown, mouseCursorPosition: a, mouseButton: .left))
+    usleep(60_000)
+    let steps = 24
+    for i in 1...steps {
+        let t = Double(i) / Double(steps)
+        let p = CGPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t)
+        post(CGEvent(mouseEventSource: source, mouseType: .leftMouseDragged, mouseCursorPosition: p, mouseButton: .left))
+        usleep(12_000)
+    }
+    usleep(60_000)
+    post(CGEvent(mouseEventSource: source, mouseType: .leftMouseUp, mouseCursorPosition: b, mouseButton: .left))
+}
+
+func scroll(dx: Double, dy: Double) {
+    // Lines; positive dy = content moves up (scroll down) to match "scroll down".
+    let e = CGEvent(scrollWheelEvent2Source: source, units: .line, wheelCount: 2, wheel1: Int32(-dy.rounded()), wheel2: Int32(-dx.rounded()), wheel3: 0)
+    post(e)
+}
+
+let keyCodes: [String: CGKeyCode] = [
+    "a": 0, "s": 1, "d": 2, "f": 3, "h": 4, "g": 5, "z": 6, "x": 7, "c": 8, "v": 9, "b": 11, "q": 12, "w": 13, "e": 14, "r": 15,
+    "y": 16, "t": 17, "1": 18, "2": 19, "3": 20, "4": 21, "6": 22, "5": 23, "=": 24, "9": 25, "7": 26, "-": 27, "8": 28, "0": 29,
+    "]": 30, "o": 31, "u": 32, "[": 33, "i": 34, "p": 35, "l": 37, "j": 38, "'": 39, "k": 40, ";": 41, "\\": 42, ",": 43, "/": 44,
+    "n": 45, "m": 46, ".": 47, "`": 50,
+    "return": 36, "enter": 36, "tab": 48, "space": 49, "delete": 51, "backspace": 51, "escape": 53, "esc": 53,
+    "forwarddelete": 117, "home": 115, "end": 119, "pageup": 116, "pagedown": 121,
+    "left": 123, "right": 124, "down": 125, "up": 126,
+    "f1": 122, "f2": 120, "f3": 99, "f4": 118, "f5": 96, "f6": 97, "f7": 98, "f8": 100, "f9": 101, "f10": 109, "f11": 103, "f12": 111,
+    "capslock": 57, "shift": 56, "cmd": 55, "command": 55, "option": 58, "alt": 58, "ctrl": 59, "control": 59, "fn": 63, "volumeup": 72, "volumedown": 73, "mute": 74,
+]
+
+let modifierNames: Set<String> = ["cmd", "command", "meta", "super", "shift", "option", "opt", "alt", "ctrl", "control", "fn"]
+
+func pressCombo(_ combo: String) throws {
+    let parts = combo.lowercased().split(separator: "+").map { String($0).trimmingCharacters(in: .whitespaces) }
+    var mods = parts.filter { modifierNames.contains($0) }
+    var keys = parts.filter { !modifierNames.contains($0) }
+    if keys.isEmpty, let last = mods.popLast() { keys = [last] } // a lone modifier tap
+    guard let keyName = keys.last else {
+        throw NSError(domain: "ou", code: 1, userInfo: [NSLocalizedDescriptionKey: "No key in \"\(combo)\""])
+    }
+    let aliases = ["arrowleft": "left", "arrowright": "right", "arrowup": "up", "arrowdown": "down", "plus": "=", "minus": "-", "period": ".", "comma": ","]
+    let name = aliases[keyName] ?? keyName
+    guard let code = keyCodes[name] else {
+        throw NSError(domain: "ou", code: 2, userInfo: [NSLocalizedDescriptionKey: "Unknown key \"\(keyName)\""])
+    }
+    let f = flags(mods)
+    let d = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: true)
+    d?.flags = f
+    post(d)
+    usleep(12_000)
+    let u = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: false)
+    u?.flags = f
+    post(u)
+    usleep(25_000)
+}
+
+func typeText(_ text: String) {
+    for ch in text {
+        if ch == "\n" || ch == "\r" { try? pressCombo("return"); continue }
+        if ch == "\t" { try? pressCombo("tab"); continue }
+        var utf16 = Array(String(ch).utf16)
+        let d = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: true)
+        d?.flags = []
+        d?.keyboardSetUnicodeString(stringLength: utf16.count, unicodeString: &utf16)
+        post(d)
+        let u = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: false)
+        u?.flags = []
+        u?.keyboardSetUnicodeString(stringLength: utf16.count, unicodeString: &utf16)
+        post(u)
+        usleep(6_000)
+    }
+}
+
+func windows() -> [[String: Any]] {
+    guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return [] }
+    var out: [[String: Any]] = []
+    for w in list {
+        guard (w[kCGWindowLayer as String] as? Int) == 0 else { continue }
+        let owner = w[kCGWindowOwnerName as String] as? String ?? ""
+        if owner == "Open Use" || owner == "Electron" && (w[kCGWindowName as String] as? String ?? "") == "Open Use Overlay" { continue }
+        guard let b = w[kCGWindowBounds as String] as? [String: Any] else { continue }
+        let width = num(b["Width"]), height = num(b["Height"])
+        if width < 40 || height < 40 { continue }
+        out.append([
+            "app": owner,
+            "title": w[kCGWindowName as String] as? String ?? "",
+            "pid": w[kCGWindowOwnerPID as String] as? Int ?? 0,
+            "x": num(b["X"]), "y": num(b["Y"]), "width": width, "height": height,
+        ])
+    }
+    return out
+}
+
+func displays() -> [[String: Any]] {
+    var ids = [CGDirectDisplayID](repeating: 0, count: 16)
+    var count: UInt32 = 0
+    CGGetActiveDisplayList(16, &ids, &count)
+    let main = CGMainDisplayID()
+    var out: [[String: Any]] = []
+    for i in 0..<Int(count) {
+        let b = CGDisplayBounds(ids[i])
+        out.append(["id": Int(ids[i]), "main": ids[i] == main, "x": b.origin.x, "y": b.origin.y, "width": b.width, "height": b.height,
+                    "pixelWidth": CGDisplayPixelsWide(ids[i]), "pixelHeight": CGDisplayPixelsHigh(ids[i])])
+    }
+    // Main display first, matching `screencapture -D 1`.
+    return out.sorted { ($0["main"] as? Bool ?? false) && !($1["main"] as? Bool ?? false) }
+}
+
+while let line = readLine() {
+    guard let data = line.data(using: .utf8),
+          let req = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { continue }
+    let id = req["id"]
+    let op = req["op"] as? String ?? ""
+    let p = CGPoint(x: num(req["x"], Double(currentPos().x)), y: num(req["y"], Double(currentPos().y)))
+    do {
+        switch op {
+        case "status":
+            let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: (req["prompt"] as? Bool) ?? false] as CFDictionary
+            let ax = AXIsProcessTrustedWithOptions(opts)
+            var screen = CGPreflightScreenCaptureAccess()
+            if (req["requestScreen"] as? Bool) == true && !screen { screen = CGRequestScreenCaptureAccess() }
+            reply(id, true, ["accessibility": ax, "screenRecording": screen])
+        case "displays":
+            reply(id, true, ["displays": displays()])
+        case "cursor":
+            let c = currentPos()
+            reply(id, true, ["x": c.x, "y": c.y])
+        case "move":
+            glide(to: p)
+            reply(id, true)
+        case "click":
+            glide(to: p)
+            usleep(30_000)
+            click(at: p, button: req["button"] as? String ?? "left", count: Int(num(req["clicks"], 1)), mods: req["modifiers"] as? [String] ?? [])
+            reply(id, true)
+        case "drag":
+            drag(from: CGPoint(x: num(req["fromX"]), y: num(req["fromY"])), to: CGPoint(x: num(req["toX"]), y: num(req["toY"])))
+            reply(id, true)
+        case "scroll":
+            if req["x"] != nil { glide(to: p) }
+            let dy = num(req["dy"]), dx = num(req["dx"])
+            let n = Int(max(abs(dy), abs(dx)).rounded())
+            for _ in 0..<max(1, n) {
+                scroll(dx: n == 0 ? 0 : dx / Double(n), dy: n == 0 ? 0 : dy / Double(n))
+                usleep(16_000)
+            }
+            reply(id, true)
+        case "type":
+            typeText(req["text"] as? String ?? "")
+            reply(id, true)
+        case "keys":
+            let seq = (req["keys"] as? String ?? "").split(separator: " ").map(String.init)
+            for combo in seq where !combo.isEmpty { try pressCombo(combo) }
+            reply(id, true)
+        case "windows":
+            reply(id, true, ["windows": windows()])
+        case "frontmost":
+            let app = NSWorkspace.shared.frontmostApplication
+            reply(id, true, ["app": app?.localizedName ?? "", "bundleId": app?.bundleIdentifier ?? ""])
+        default:
+            reply(id, false, ["error": "Unknown op \(op)"])
+        }
+    } catch {
+        reply(id, false, ["error": error.localizedDescription])
+    }
+}

@@ -1,0 +1,586 @@
+/* Open Use — renderer */
+const { icon, mark, device } = window.I;
+const root = document.getElementById('root');
+
+let S = null; // state from main
+const ui = {
+  view: 'computer',
+  computerId: null,
+  collapsed: false,
+  modal: null, // { kind: 'new-key', step, name, scopes, created }
+  tab: 'claude',
+  menu: null,
+  editingName: false,
+  ownerKey: null,
+  serverDraft: null,
+  testShot: null,
+};
+
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const ago = (t) => {
+  if (!t) return 'never';
+  const s = Math.max(0, Math.round((Date.now() - t) / 1000));
+  if (s < 5) return 'now';
+  if (s < 60) return `${s}s ago`;
+  if (s < 3600) return `${Math.floor(s / 60)}m ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
+  return new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+};
+const clock = (t) => new Date(t).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit', second: '2-digit' });
+
+function toast(msg, ic = 'check') {
+  document.querySelectorAll('.toast').forEach((t) => t.remove());
+  const el = document.createElement('div');
+  el.className = 'toast';
+  el.innerHTML = `${icon(ic, 14)} ${esc(msg)}`;
+  document.body.appendChild(el);
+  setTimeout(() => el.remove(), 2200);
+}
+async function copy(text, what = 'Copied') {
+  await window.ou.copy(text);
+  toast(what);
+}
+
+// ---------------- Derived ----------------
+const me = () => S && S.device;
+const computers = () => {
+  if (!S) return [];
+  const list = (S.devices || []).slice();
+  if (!list.find((d) => d.id === me().id)) list.unshift({ ...me(), online: S.link.status === 'online', use_on: S.enabled });
+  return list
+    .map((d) => (d.id === me().id ? { ...d, ...me(), self: true, use_on: S.enabled, online: S.link.status === 'online' || d.online } : d))
+    .sort((a, b) => (b.self ? 1 : 0) - (a.self ? 1 : 0) || (a.name || '').localeCompare(b.name || ''));
+};
+const current = () => computers().find((c) => c.id === (ui.computerId || me().id)) || computers()[0];
+const mcpUrl = () => (S.server.mcpUrls.find((u) => u.label === 'Tailscale') || S.server.mcpUrls[S.server.mcpUrls.length - 1] || S.server.mcpUrls[0]).url;
+
+const TOOL_META = {
+  screenshot: ['camera', (a) => 'looked at the screen'],
+  click: ['cursorClick', (a) => `${a.clicks > 1 ? 'double-clicked' : a.button === 'right' ? 'right-clicked' : 'clicked'} at (${Math.round(a.x)}, ${Math.round(a.y)})`],
+  move_mouse: ['pointer', (a) => `moved to (${Math.round(a.x)}, ${Math.round(a.y)})`],
+  drag: ['drag', () => 'dragged'],
+  scroll: ['scroll', (a) => `scrolled ${Number(a.dy ?? 5) >= 0 ? 'down' : 'up'}`],
+  type_text: ['type', (a) => `typed “${a.text || ''}”`],
+  press_keys: ['keyboard', (a) => `pressed ${a.keys}`],
+  open_app: ['app', (a) => `opened ${a.name || a.target}`],
+  list_windows: ['windows', () => 'listed windows'],
+  browser_open: ['globe', (a) => `opened ${String(a.url || '').replace(/^https?:\/\//, '')}`],
+  browser_snapshot: ['eye', () => 'read the page'],
+  browser_click: ['cursorClick', (a) => `clicked ${a.ref ? `element ${a.ref}` : a.text ? `“${a.text}”` : 'in the browser'}`],
+  browser_type: ['type', (a) => `typed “${a.text || ''}”${a.submit ? ' and submitted' : ''}`],
+  browser_press: ['keyboard', (a) => `pressed ${a.key}`],
+  browser_scroll: ['scroll', () => 'scrolled the page'],
+  browser_screenshot: ['camera', () => 'looked at the browser'],
+  browser_tabs: ['tabs', (a) => (a.action && a.action !== 'list' ? `${a.action}ed tab ${a.index}` : 'listed tabs')],
+  browser_back: ['back', () => 'went back'],
+};
+const toolMeta = (t, a = {}) => {
+  const m = TOOL_META[t] || ['bolt', () => t];
+  return { ic: m[0], text: m[1](a || {}) };
+};
+
+// ---------------- Views ----------------
+function sidebar() {
+  const comps = computers();
+  const onCount = comps.filter((c) => c.use_on).length;
+  return `
+  <aside class="sidebar">
+    <div class="brand">${mark(26)}<span class="name">Open Use</span><span class="ver">beta</span></div>
+
+    <div class="section-label">Computers <button data-act="add-computer" title="Add a computer">${icon('plus', 14)}</button></div>
+    ${comps
+      .map(
+        (c) => `<button class="nav-item ${ui.view === 'computer' && current().id === c.id ? 'active' : ''}" data-act="computer" data-id="${esc(c.id)}">
+          <span class="ic">${icon(/mini|studio/i.test(c.model) ? 'mini' : /book/i.test(c.model) ? 'laptop' : 'computer')}</span>
+          <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(c.name)}</span>
+          <span class="dot ${c.use_on ? 'on' : c.online ? 'idle' : 'off'}" title="${c.use_on ? 'Use is on' : c.online ? 'Online, Use off' : 'Offline'}"></span>
+        </button>`
+      )
+      .join('')}
+
+    <div class="section-label">Workspace</div>
+    <button class="nav-item ${ui.view === 'agents' ? 'active' : ''}" data-act="view" data-view="agents"><span class="ic">${icon('key')}</span>Agents<span class="count">${S.tokens.length || ''}</span></button>
+    <button class="nav-item ${ui.view === 'activity' ? 'active' : ''}" data-act="view" data-view="activity"><span class="ic">${icon('activity')}</span>Activity<span class="count">${S.activity.length ? Math.min(S.activity.length, 99) : ''}</span></button>
+    <button class="nav-item ${ui.view === 'settings' ? 'active' : ''}" data-act="view" data-view="settings"><span class="ic">${icon('settings')}</span>Settings</button>
+
+    <div class="side-foot">
+      <div class="status-card">
+        <div class="row"><span class="dot ${S.enabled ? 'on' : 'idle'}" style="margin:0"></span>${S.enabled ? 'Use is on' : 'Use is off'}<span class="muted" style="margin-left:auto;font-weight:450">${onCount}/${comps.length}</span></div>
+        <div class="hint">${S.enabled ? `Press <kbd>⌘⇧⎋</kbd> anywhere to stop.` : 'Agents can’t control this Mac.'}</div>
+      </div>
+    </div>
+  </aside>`;
+}
+
+function topbar(crumbs) {
+  return `<div class="topbar">
+    <button class="icon-btn" data-act="toggle-sidebar" title="Toggle sidebar (⌘B)">${icon('sidebar')}</button>
+    <div class="crumbs">${crumbs}</div>
+  </div>`;
+}
+
+function permissionsCard() {
+  const p = S.permissions;
+  const row = (ok, ic, t, d, which) => `<div class="row">
+      <div class="tile">${icon(ic)}</div>
+      <div class="grow"><div class="t">${t}</div><div class="d">${d}</div></div>
+      ${ok ? `<span class="ok">${icon('check', 14)} Allowed</span>` : `<button class="btn sm" data-act="grant" data-which="${which}">Allow…</button>`}
+    </div>`;
+  return `<div class="card">
+    <div class="card-h">macOS permissions <span class="aside">${p.accessibility && p.screenRecording ? 'All set' : 'Needed for desktop control'}</span></div>
+    ${row(p.accessibility, 'pointer', 'Accessibility', 'Move the pointer and type', 'accessibility')}
+    ${row(p.screenRecording, 'camera', 'Screen Recording', 'Take screenshots for agents', 'screen')}
+  </div>`;
+}
+
+function capabilitiesCard(c) {
+  const self = c.self;
+  const caps = self ? S.capabilities : Object.fromEntries((c.capabilities || []).map((k) => [k, true]));
+  const row = (key, ic, t, d) => `<div class="row">
+      <div class="tile">${icon(ic)}</div>
+      <div class="grow"><div class="t">${t}</div><div class="d">${d}</div></div>
+      <button class="tog ${caps[key] ? 'on' : ''}" data-act="cap" data-key="${key}" ${self ? '' : 'disabled'}></button>
+    </div>`;
+  return `<div class="card">
+    <div class="card-h">What agents can use</div>
+    ${row('desktop', 'computer', 'Desktop', 'Screen, pointer and keyboard')}
+    ${row('browser', 'globe', 'Browser', 'A separate Chrome profile')}
+    ${self ? `<div class="row"><div class="tile">${icon('sparkle')}</div><div class="grow"><div class="t">Show when an agent is working</div><div class="d">Glowing edge and live caption</div></div><button class="tog ${S.overlay ? 'on' : ''}" data-act="overlay"></button></div>` : ''}
+  </div>`;
+}
+
+function liveCard(c) {
+  const mine = S.activity.filter((a) => a.computerId === c.id);
+  const shot = c.self && S.lastShot;
+  const running = mine.find((a) => a.status === 'running');
+  const lastAgent = mine[0];
+  return `<div class="card live">
+    <div class="screen">
+      ${shot ? `<img src="${shot.dataUrl}" alt="" />` : ui.testShot && c.self ? `<img src="${ui.testShot}" alt="" />` : `<div class="empty">${c.self ? 'When an agent looks at your screen,<br/>you’ll see what it saw here.' : 'Live view is available on that computer.'}</div>`}
+    </div>
+    <div class="live-side">
+      <div class="muted" style="font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase">Live</div>
+      <div class="big">${running ? `${esc(running.agent)} is working` : lastAgent ? `Last: ${esc(lastAgent.agent)}` : 'No agent yet'}</div>
+      <div class="muted" style="font-size:12.5px">${running ? esc(toolMeta(running.tool, running.args).text) : lastAgent ? `${ago(lastAgent.at)} · ${esc(toolMeta(lastAgent.tool, lastAgent.args).text)}` : c.use_on ? 'Waiting for an agent to connect.' : 'Turn Use on, then connect an agent.'}</div>
+      <div class="feed">
+        ${mine
+          .slice(0, 5)
+          .map((a) => {
+            const m = toolMeta(a.tool, a.args);
+            return `<div class="f">${icon(m.ic, 13)}<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><b>${esc(a.agent)}</b> ${esc(m.text)}</span><span class="time">${ago(a.at)}</span></div>`;
+          })
+          .join('')}
+      </div>
+      <div style="margin-top:auto;display:flex;gap:8px;padding-top:10px">
+        ${mine.length ? `<button class="btn sm ghost" data-act="view" data-view="activity">All activity ${icon('chevronRight', 12)}</button>` : c.self ? `<button class="btn sm" data-act="test-shot">${icon('camera', 13)} Test screenshot</button><button class="btn sm ghost" data-act="new-key">${icon('key', 13)} Connect an agent</button>` : ''}
+      </div>
+    </div>
+  </div>`;
+}
+
+function durationMenu() {
+  const opts = [
+    [null, 'Until I turn it off'],
+    [15, 'For 15 minutes'],
+    [60, 'For 1 hour'],
+    [240, 'For 4 hours'],
+  ];
+  return `<div class="menu" data-stop>${opts.map(([m, l]) => `<button class="mi" data-act="enable-for" data-min="${m ?? ''}">${icon(m ? 'clock' : 'power', 14)} ${l}</button>`).join('')}</div>`;
+}
+
+function computerView() {
+  const c = current();
+  const self = c.self;
+  const until = self && S.enabledUntil ? `Turns off ${new Date(S.enabledUntil).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}` : '';
+  const conn = self
+    ? S.link.status === 'online'
+      ? `<span class="chip"><span class="dot on" style="box-shadow:none"></span>Connected · ${S.server.mode === 'cloud' ? 'openuse.sh' : S.server.mode === 'builtin' ? 'this Mac only' : 'your server'}</span>`
+      : `<span class="chip"><span class="dot off"></span>${esc(S.link.error || 'Connecting…')}</span>`
+    : `<span class="chip"><span class="dot ${c.online ? 'on' : 'off'}" style="box-shadow:none"></span>${c.online ? 'Online' : `Offline · seen ${ago(c.last_seen)}`}</span>`;
+
+  return `${topbar(`<span>Computers</span>${icon('chevronRight', 12)}<b>${esc(c.name)}</b>`)}
+  <div class="page">
+    <div class="hero ${c.use_on ? 'is-live' : ''}">
+      <div class="device-art">${device(c.model, c.use_on, 'hero')}</div>
+      <div class="hero-meta">
+        <div class="hero-name">${
+          ui.editingName && self
+            ? `<input id="name-input" value="${esc(c.name)}" maxlength="40" />`
+            : `<span>${esc(c.name)}</span>${self ? `<button class="icon-btn edit" data-act="edit-name" title="Rename">${icon('edit', 14)}</button>` : ''}`
+        }</div>
+        <div class="hero-sub"><span>${esc(c.model || 'Mac')}${c.self ? ' · This Mac' : ''}</span>${conn}</div>
+      </div>
+      <div class="hero-state">
+        <span class="state-label ${c.use_on ? 'on' : ''}">${c.use_on ? 'Use is on' : 'Use is off'}</span>
+        ${
+          self
+            ? `<button class="switch ${S.enabled ? 'on' : ''}" data-act="master" aria-label="Use"><span class="knob"></span></button>
+               <div class="dd">${S.enabled ? `<span class="until">${until || 'Until you turn it off'}</span>` : `<button class="dd-btn" data-act="menu" data-menu="duration" data-stop>Turn on for…${icon('chevron', 12)}</button>${ui.menu === 'duration' ? durationMenu() : ''}`}</div>`
+            : c.use_on
+            ? `<button class="btn danger" data-act="remote-off" data-id="${esc(c.id)}">${icon('power', 14)} Turn off</button><span class="until">Turn on from that computer</span>`
+            : `<span class="until">Turn on from that computer</span>`
+        }
+      </div>
+    </div>
+
+    ${self && S.server.relayError ? `<div class="banner err" style="margin-top:16px"><span class="ic">${icon('alert')}</span><div><b>Built-in server didn’t start.</b> ${esc(S.server.relayError)} Change the port or use your own server in Settings.</div></div>` : ''}
+
+    <h2>Live view</h2>
+    ${liveCard(c)}
+
+    <h2>Control</h2>
+    <div class="grid2">
+      ${capabilitiesCard(c)}
+      ${self ? permissionsCard() : `<div class="card"><div class="card-h">About</div><div class="row"><div class="tile">${icon('computer')}</div><div class="grow"><div class="t">${esc(c.os || 'macOS')}</div><div class="d">${(c.displays || []).map((d) => `${d.width}×${d.height}`).join(', ') || 'Display info appears when online'}</div></div></div><div class="row"><div class="tile">${icon('trash')}</div><div class="grow"><div class="t">Forget this computer</div><div class="d">It re-registers when its app connects again</div></div><button class="btn sm" data-act="forget" data-id="${esc(c.id)}" ${c.online ? 'disabled title="Computer is online"' : ''}>Forget</button></div></div>`}
+    </div>
+  </div>`;
+}
+
+function snippet(key) {
+  const url = mcpUrl();
+  const k = key || 'YOUR_AGENT_KEY';
+  const hl = (s) => esc(s);
+  const tabs = [
+    ['claude', 'terminal', 'Claude Code'],
+    ['cursor', 'app', 'Cursor / JSON'],
+    ['any', 'link', 'Any MCP client'],
+    ['curl', 'bolt', 'Test'],
+  ];
+  let body = '';
+  let raw = '';
+  let foot = '';
+  if (ui.tab === 'claude') {
+    raw = `claude mcp add --transport http open-use ${url} \\\n  --header "Authorization: Bearer ${k}"`;
+    body = `<span class="k">claude</span> mcp add --transport http open-use <span class="s">${hl(url)}</span> \\\n  --header <span class="s">"Authorization: Bearer ${hl(k)}"</span>`;
+    foot = 'Run in a terminal, then ask Claude to “take a screenshot of my Mac”.';
+  } else if (ui.tab === 'cursor') {
+    raw = JSON.stringify({ mcpServers: { 'open-use': { url, headers: { Authorization: `Bearer ${k}` } } } }, null, 2);
+    body = hl(raw).replace(/(&quot;[^&]*?&quot;)(:)/g, '<span class="k">$1</span>$2');
+    foot = 'Add to ~/.cursor/mcp.json (or your client’s MCP config).';
+  } else if (ui.tab === 'any') {
+    raw = `URL:     ${url}\nHeader:  Authorization: Bearer ${k}\nTransport: Streamable HTTP`;
+    body = hl(raw);
+    foot = 'Works with any client that speaks MCP over HTTP.';
+  } else {
+    raw = `curl -s ${url} \\\n  -H "Authorization: Bearer ${k}" -H "Content-Type: application/json" \\\n  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_computers"}}'`;
+    body = hl(raw);
+    foot = 'Lists the computers this key can reach.';
+  }
+  return `<div class="card" style="margin-top:4px">
+    <div class="tabs">${tabs.map(([id, ic, l]) => `<button class="tab ${ui.tab === id ? 'active' : ''}" data-act="tab" data-tab="${id}">${icon(ic, 13)}${l}</button>`).join('')}</div>
+    <div style="position:relative"><pre class="code">${body}</pre><button class="btn sm copy" data-act="copy" data-text="${esc(raw)}">${icon('copy', 13)} Copy</button></div>
+    <div class="code-foot">${foot}</div>
+  </div>`;
+}
+
+function agentsView() {
+  const tokens = S.tokens.slice().sort((a, b) => b.createdAt - a.createdAt);
+  return `${topbar('<b>Agents</b>')}
+  <div class="page">
+    <div style="display:flex;align-items:flex-end;gap:16px">
+      <div style="flex:1"><h1>Agents</h1><p class="lede" style="margin-bottom:0">Give an agent a key. It can use any computer where Use is on — and stops the moment you turn it off.</p></div>
+      <button class="btn primary" data-act="new-key">${icon('plus', 14)} New agent key</button>
+    </div>
+
+    <h2>Keys <span class="aside">${tokens.length} active</span></h2>
+    <div class="card">
+      ${
+        tokens.length
+          ? tokens
+              .map(
+                (t) => `<div class="key-row">
+          <div><div class="n">${icon('key', 14)} ${esc(t.name)}</div><code>${esc(t.prefix)}••••••••</code></div>
+          <div style="display:flex;gap:5px">${t.scopes.map((s) => `<span class="scope">${icon(s === 'desktop' ? 'computer' : 'globe', 11)} ${s === 'desktop' ? 'Desktop' : 'Browser'}</span>`).join('')}</div>
+          <div class="when">${t.lastUsedAt ? `Used ${ago(t.lastUsedAt)}` : 'Not used yet'}<div style="color:var(--faint)">${t.calls || 0} actions</div></div>
+          <button class="btn sm ghost" data-act="revoke" data-id="${esc(t.id)}" data-name="${esc(t.name)}">Revoke</button>
+        </div>`
+              )
+              .join('')
+          : `<div class="empty-state"><div class="art">${icon('key', 22)}</div><div class="t">No agents yet</div><div>Create a key for Claude Code, Cursor, or any MCP agent.</div><div style="margin-top:14px"><button class="btn primary" data-act="new-key">${icon('plus', 14)} New agent key</button></div></div>`
+      }
+    </div>
+
+    <h2>Connect <span class="aside">${esc(mcpUrl())}</span></h2>
+    ${snippet()}
+  </div>`;
+}
+
+function activityView() {
+  const list = S.activity;
+  return `${topbar('<b>Activity</b>')}
+  <div class="page">
+    <h1>Activity</h1>
+    <p class="lede">Every action an agent takes, on every computer.</p>
+    <div class="card">
+      ${
+        list.length
+          ? list
+              .map((a) => {
+                const m = toolMeta(a.tool, a.args);
+                return `<div class="act">
+            <div class="tile ${a.status === 'error' ? 'err' : a.status === 'running' ? 'run' : ''}">${a.status === 'running' ? `<span class="spin" style="display:grid">${icon('sparkle', 15)}</span>` : icon(m.ic, 15)}</div>
+            <div style="min-width:0"><div class="what" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><b>${esc(a.agent)}</b> ${esc(m.text)}</div>
+              <div class="meta">${esc(a.computer)} · ${clock(a.at)}${a.ms !== undefined ? ` · ${a.ms < 1000 ? a.ms + ' ms' : (a.ms / 1000).toFixed(1) + ' s'}` : ''}${a.error ? ` · <span class="err">${esc(a.error)}</span>` : ''}</div></div>
+            <div class="right">${a.thumb ? `<img src="${a.thumb}" alt="" />` : ''}</div>
+          </div>`;
+              })
+              .join('')
+          : `<div class="empty-state"><div class="art">${icon('activity', 22)}</div><div class="t">Nothing yet</div><div>When an agent uses one of your computers, each step shows up here.</div></div>`
+      }
+    </div>
+  </div>`;
+}
+
+function settingsView() {
+  const s = S.server;
+  const d = ui.serverDraft || { mode: s.mode, url: s.url || '', ownerKey: '' };
+  return `${topbar('<b>Settings</b>')}
+  <div class="page">
+    <h1>Settings</h1>
+    <p class="lede">Where agents connect, and how your computers find each other.</p>
+
+    ${s.error && s.mode === 'remote' ? `<div class="banner err"><span class="ic">${icon('alert')}</span><div><b>Can’t reach your server.</b> ${esc(s.error)}</div></div>` : ''}
+
+    <h2>Server</h2>
+    <div class="card">
+      <div class="row">
+        <div class="grow"><div class="t">Where agents connect</div><div class="d">${d.mode === 'cloud' ? 'Open Use Cloud — reachable from anywhere.' : d.mode === 'builtin' ? 'This Mac is the server. Local agents only.' : 'A relay you host yourself.'}</div></div>
+        <div class="seg"><button class="${d.mode === 'cloud' ? 'active' : ''}" data-act="mode" data-mode="cloud">${icon('cloud', 13)} Cloud</button><button class="${d.mode === 'builtin' ? 'active' : ''}" data-act="mode" data-mode="builtin">${icon('computer', 13)} This Mac</button><button class="${d.mode === 'remote' ? 'active' : ''}" data-act="mode" data-mode="remote">${icon('server', 13)} Self-hosted</button></div>
+      </div>
+      ${
+        d.mode === 'remote'
+          ? `<div class="field"><label>Server URL</label><input class="input" id="srv-url" placeholder="https://use.example.com" value="${esc(d.url)}" /></div>
+             <div class="field"><label>Owner key</label><input class="input mono" id="srv-key" type="password" placeholder="${s.hasRemoteKey && s.mode === 'remote' ? 'Saved — paste to replace' : 'ouk_…  (printed when your server first starts)'}" /></div>
+             <div class="row" style="justify-content:flex-end"><span class="muted" style="font-size:12.5px;margin-right:auto">Run it with <code class="mono">docker run -p 7171:7171 -v ou:/data open-use-relay</code></span><button class="btn primary" data-act="save-server">Connect</button></div>`
+          : d.mode === 'cloud'
+          ? `<div class="row"><div class="tile">${icon('shield')}</div><div class="grow"><div class="t">Private account</div><div class="d">Created automatically for your computers. Your owner key never leaves your devices.</div></div><span class="ok">${S.link.status === 'online' ? icon('check', 14) + ' Connected' : esc(S.link.error || 'Connecting…')}</span></div>
+             <div class="row"><div class="tile">${icon('link')}</div><div class="grow"><div class="t">Join another account</div><div class="d">Paste the owner key from your other computer to share one list of computers and agents.</div></div><button class="btn sm" data-act="join-toggle">${ui.joining ? 'Cancel' : 'Join…'}</button></div>
+             ${ui.joining ? `<div class="join"><input class="input mono" id="join-key" type="password" placeholder="ouk_…" /><button class="btn primary" data-act="join">Join</button></div>` : ''}`
+          : `<div class="row"><div class="tile">${icon('link')}</div><div class="grow"><div class="t">Let agents on other devices connect</div><div class="d">Listen on your network and Tailscale, not just this Mac</div></div><button class="tog ${s.shareOnNetwork ? 'on' : ''}" data-act="share"></button></div>`
+      }
+    </div>
+
+    <h2>MCP endpoint</h2>
+    <div class="card">
+      ${s.mcpUrls.map((u) => `<div class="url"><span class="label">${esc(u.label)}</span><code>${esc(u.url)}</code><button class="btn sm ghost" data-act="copy" data-text="${esc(u.url)}">${icon('copy', 13)}</button></div>`).join('')}
+    </div>
+
+    <h2>Add another computer</h2>
+    <div class="card">
+      <div class="row"><div class="tile">${icon('plus')}</div><div class="grow"><div class="t">Install Open Use on the other computer</div><div class="d">${s.mode === 'cloud' ? 'On that computer: Settings → Server → Cloud → Join…, and paste this owner key.' : 'On that computer: Settings → Server → Self-hosted, then paste this URL and key.'}</div></div></div>
+      <div class="url"><span class="label">Server URL</span><code>${esc(s.mode === 'cloud' ? s.cloudUrl : s.mode === 'remote' ? s.url : (s.mcpUrls.find((u) => u.label === 'Tailscale') || s.mcpUrls[s.mcpUrls.length - 1]).url.replace(/\/mcp$/, ''))}</code><button class="btn sm ghost" data-act="copy-server-url">${icon('copy', 13)}</button></div>
+      <div class="url"><span class="label">Owner key</span><code>${ui.ownerKey ? esc(ui.ownerKey) : '••••••••••••••••••••••••'}</code><button class="btn sm ghost" data-act="reveal-key">${ui.ownerKey ? 'Hide' : 'Reveal'}</button><button class="btn sm ghost" data-act="copy-owner-key">${icon('copy', 13)}</button></div>
+      ${s.mode === 'builtin' && !s.shareOnNetwork ? `<div class="note" style="padding-bottom:12px">${icon('alert', 13)} Turn on “Let agents on other devices connect” first.</div>` : ''}
+    </div>
+
+    <h2>Safety</h2>
+    <div class="card">
+      <div class="row"><div class="tile">${icon('power')}</div><div class="grow"><div class="t">Stop instantly</div><div class="d">Turns Use off from anywhere, even mid-action</div></div><kbd style="font-size:12.5px;padding:3px 8px">⌘ ⇧ ⎋</kbd></div>
+      <div class="row"><div class="tile">${icon('shield')}</div><div class="grow"><div class="t">Off by default</div><div class="d">Use starts off after install. Agent keys are stored hashed; revoke any time.</div></div></div>
+      <div class="row"><div class="tile">${icon('eye')}</div><div class="grow"><div class="t">The overlay stays out of screenshots</div><div class="d">Agents never see the glowing edge or caption</div></div></div>
+    </div>
+  </div>`;
+}
+
+function newKeyModal() {
+  const m = ui.modal;
+  if (m.step === 'done') {
+    return `<div class="scrim" data-act="close-modal"><div class="modal" data-stop>
+      <div class="modal-h"><div class="t">${esc(m.name)} is ready</div><div class="d">Copy the key now — you won’t see it again.</div></div>
+      <div class="modal-b">
+        <div class="secret">${icon('key', 16)}<code>${esc(m.secret)}</code><button class="btn sm" data-act="copy" data-text="${esc(m.secret)}">${icon('copy', 13)} Copy</button></div>
+        <div style="padding:10px 10px 0">${snippet(m.secret)}</div>
+      </div>
+      <div class="modal-f"><button class="btn primary" data-act="close-modal-btn">Done</button></div>
+    </div></div>`;
+  }
+  const pick = (key, ic, t, d) => `<button class="pick ${m.scopes.includes(key) ? 'on' : ''}" data-act="scope" data-key="${key}">
+      <div class="tile" style="width:30px;height:30px;border-radius:8px;display:grid;place-items:center;background:var(--hover)">${icon(ic, 15)}</div>
+      <div><div class="t">${t}</div><div class="d">${d}</div></div><span class="box">${m.scopes.includes(key) ? icon('check', 11) : ''}</span></button>`;
+  return `<div class="scrim" data-act="close-modal"><div class="modal" data-stop>
+    <div class="modal-h"><div class="t">New agent key</div><div class="d">Name it after the agent so you’ll recognize it in Activity.</div></div>
+    <div class="modal-b">
+      <div class="field"><label>Name</label><input class="input" id="key-name" placeholder="Claude Code" value="${esc(m.name)}" autofocus /></div>
+      <div class="field" style="padding-bottom:4px"><label>Can use</label></div>
+      <div class="pickers">${pick('desktop', 'computer', 'Desktop', 'Screen, pointer, keyboard')}${pick('browser', 'globe', 'Browser', 'Separate Chrome profile')}</div>
+      <div class="note" style="padding-top:12px">${icon('shield', 13)} Only works while Use is on. Revoke any time.</div>
+    </div>
+    <div class="modal-f"><button class="btn ghost" data-act="close-modal-btn">Cancel</button><button class="btn primary" data-act="create-key" ${m.scopes.length ? '' : 'disabled'}>${m.busy ? 'Creating…' : 'Create key'}</button></div>
+  </div></div>`;
+}
+
+// ---------------- Render ----------------
+function render() {
+  if (!S) return;
+  const active = document.activeElement;
+  if (active && active.tagName === 'INPUT' && root.contains(active) && !render.force) {
+    render.pending = true;
+    return;
+  }
+  render.force = false;
+  const scrollEl = root.querySelector('.main');
+  const scroll = scrollEl ? scrollEl.scrollTop : 0;
+  const view = ui.view === 'agents' ? agentsView() : ui.view === 'activity' ? activityView() : ui.view === 'settings' ? settingsView() : computerView();
+  root.innerHTML = `<div class="app ${ui.collapsed ? 'collapsed' : ''}">${sidebar()}<main class="main">${view}</main></div>${ui.modal ? newKeyModal() : ''}`;
+  const main = root.querySelector('.main');
+  if (main && render.keepScroll) main.scrollTop = scroll;
+  render.keepScroll = true;
+  const ni = document.getElementById('name-input');
+  if (ni) { ni.focus(); ni.select(); }
+  const kn = document.getElementById('key-name');
+  if (kn && ui.modal && ui.modal.step !== 'done' && !ui.modal.focused) { kn.focus(); ui.modal.focused = true; }
+}
+document.addEventListener('focusout', () => setTimeout(() => { if (render.pending) { render.pending = false; render(); } }, 0));
+
+function go(view, id) {
+  ui.view = view;
+  if (id) ui.computerId = id;
+  ui.menu = null;
+  render.keepScroll = false;
+  render.force = true;
+  render();
+}
+window.__go = (v) => {
+  if (v === 'new-key') return openNewKey();
+  if (v === 'close-modal') { ui.modal = null; render.force = true; return render(); }
+  if (v === 'enable') return window.ou.setEnabled(true);
+  if (v === 'disable') return window.ou.setEnabled(false);
+  go(v);
+};
+
+function openNewKey() {
+  ui.modal = { kind: 'new-key', step: 'form', name: '', scopes: ['desktop', 'browser'] };
+  render.force = true;
+  render();
+}
+
+// ---------------- Events ----------------
+root.addEventListener('click', async (e) => {
+  const el = e.target.closest('[data-act]');
+  if (!el) {
+    if (ui.menu && !e.target.closest('[data-stop]')) { ui.menu = null; render(); }
+    return;
+  }
+  const act = el.dataset.act;
+  if (act === 'close-modal' && e.target.closest('.modal')) return; // clicks inside the modal
+  try {
+    switch (act) {
+      case 'computer': return go('computer', el.dataset.id);
+      case 'view': return go(el.dataset.view);
+      case 'toggle-sidebar': ui.collapsed = !ui.collapsed; return render();
+      case 'add-computer': return go('settings');
+      case 'master': {
+        const on = !S.enabled;
+        S.enabled = on;
+        render();
+        await window.ou.setEnabled(on);
+        return toast(on ? 'Use is on — agents with a key can control this Mac' : 'Use is off', on ? 'bolt' : 'power');
+      }
+      case 'menu': ui.menu = ui.menu === el.dataset.menu ? null : el.dataset.menu; return render();
+      case 'enable-for': {
+        const min = el.dataset.min ? Number(el.dataset.min) : null;
+        ui.menu = null;
+        S.enabled = true;
+        render();
+        await window.ou.setEnabled(true, min);
+        return toast(min ? `Use is on for ${min >= 60 ? min / 60 + ' hour' + (min > 60 ? 's' : '') : min + ' minutes'}` : 'Use is on', 'bolt');
+      }
+      case 'remote-off': await window.ou.disableDevice(el.dataset.id); return toast('Turned off');
+      case 'forget': await window.ou.forgetDevice(el.dataset.id); ui.computerId = null; return go('computer');
+      case 'cap': await window.ou.setCapability(el.dataset.key, !el.classList.contains('on')); return;
+      case 'overlay': await window.ou.setOverlay(!S.overlay); return;
+      case 'grant': await window.ou.permissions(el.dataset.which); return;
+      case 'edit-name': ui.editingName = true; render.force = true; return render();
+      case 'test-shot': {
+        el.disabled = true;
+        el.innerHTML = 'Capturing…';
+        try { ui.testShot = await window.ou.testDesktop(); toast('Screenshot works'); } catch (err) { toast(err.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ''), 'alert'); }
+        render.force = true;
+        return render();
+      }
+      case 'new-key': return openNewKey();
+      case 'scope': {
+        const k = el.dataset.key;
+        const m = ui.modal;
+        m.name = document.getElementById('key-name')?.value ?? m.name;
+        m.scopes = m.scopes.includes(k) ? m.scopes.filter((x) => x !== k) : [...m.scopes, k];
+        render.force = true;
+        return render();
+      }
+      case 'create-key': {
+        const m = ui.modal;
+        m.name = (document.getElementById('key-name')?.value || '').trim() || 'Agent';
+        m.busy = true;
+        render.force = true;
+        render();
+        const r = await window.ou.createToken({ name: m.name, scopes: m.scopes });
+        Object.assign(m, { step: 'done', secret: r.secret, busy: false });
+        render.force = true;
+        return render();
+      }
+      case 'close-modal':
+      case 'close-modal-btn': ui.modal = null; render.force = true; return render();
+      case 'revoke': {
+        if (!confirm(`Revoke “${el.dataset.name}”? Agents using it lose access immediately.`)) return;
+        await window.ou.revokeToken(el.dataset.id);
+        return toast('Key revoked');
+      }
+      case 'tab': ui.tab = el.dataset.tab; render.force = true; return render();
+      case 'copy': return copy(el.dataset.text);
+      case 'mode': {
+        const mode = el.dataset.mode;
+        ui.serverDraft = { ...(ui.serverDraft || { url: S.server.url || '' }), mode };
+        if (mode !== 'remote' && S.server.mode !== mode) { await window.ou.setServer({ mode }); ui.serverDraft = null; toast(mode === 'cloud' ? 'Using Open Use Cloud' : 'Using this Mac only', mode === 'cloud' ? 'cloud' : 'computer'); }
+        render.force = true;
+        return render();
+      }
+      case 'save-server': {
+        const url = document.getElementById('srv-url').value.trim();
+        const ownerKey = document.getElementById('srv-key').value.trim();
+        if (!/^https?:\/\//.test(url)) return toast('Enter a URL starting with https://', 'alert');
+        await window.ou.setServer({ mode: 'remote', url, ownerKey });
+        ui.serverDraft = null;
+        return toast('Connecting to your server…', 'cloud');
+      }
+      case 'join-toggle': ui.joining = !ui.joining; render.force = true; return render();
+      case 'join': {
+        const k = document.getElementById('join-key').value.trim();
+        await window.ou.setServer({ mode: 'cloud', ownerKey: k });
+        ui.joining = false;
+        render.force = true;
+        render();
+        return toast('Joined — this computer now shares that account', 'link');
+      }
+      case 'share': await window.ou.setServer({ mode: 'builtin', shareOnNetwork: !S.server.shareOnNetwork }); return;
+      case 'reveal-key': ui.ownerKey = ui.ownerKey ? null : await window.ou.ownerKey(); return render();
+      case 'copy-owner-key': return copy(await window.ou.ownerKey(), 'Owner key copied');
+      case 'copy-server-url': {
+        const s = S.server;
+        return copy(s.mode === 'cloud' ? s.cloudUrl : s.mode === 'remote' ? s.url : (s.mcpUrls.find((u) => u.label === 'Tailscale') || s.mcpUrls[s.mcpUrls.length - 1]).url.replace(/\/mcp$/, ''));
+      }
+    }
+  } catch (err) {
+    toast(String(err.message || err).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''), 'alert');
+  }
+});
+
+root.addEventListener('keydown', async (e) => {
+  if (e.target.id === 'name-input') {
+    if (e.key === 'Enter') { await window.ou.rename(e.target.value); ui.editingName = false; e.target.blur(); render.force = true; render(); }
+    if (e.key === 'Escape') { ui.editingName = false; e.target.blur(); render.force = true; render(); }
+  }
+  if (e.target.id === 'key-name' && e.key === 'Enter') root.querySelector('[data-act="create-key"]')?.click();
+});
+root.addEventListener('focusout', async (e) => {
+  if (e.target.id === 'name-input' && ui.editingName) { ui.editingName = false; await window.ou.rename(e.target.value); }
+});
+document.addEventListener('keydown', (e) => {
+  if (e.metaKey && e.key.toLowerCase() === 'b') { ui.collapsed = !ui.collapsed; render.force = true; render(); }
+  if (e.key === 'Escape' && (ui.modal || ui.menu)) { ui.modal = null; ui.menu = null; render.force = true; render(); }
+});
+
+// ---------------- Boot ----------------
+window.ou.onState((s) => { S = s; render(); });
+window.ou.onLocalActivity(() => {});
+window.ou.state().then((s) => { S = s; render.keepScroll = false; render(); });
+setInterval(() => { if (S && !ui.modal) render(); }, 15000); // refresh relative times

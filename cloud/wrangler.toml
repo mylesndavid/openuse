@@ -1,0 +1,26 @@
+name = "open-use"
+main = "src/index.js"
+compatibility_date = "2025-09-01"
+account_id = "290eb84dd819e57d96f3dff61f13a09d"
+workers_dev = true
+
+routes = [
+  { pattern = "openuse.sh", custom_domain = true },
+  { pattern = "www.openuse.sh", custom_domain = true },
+]
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+not_found_handling = "404-page"
+
+[[durable_objects.bindings]]
+name = "ACCOUNT"
+class_name = "Account"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Account"]
+
+[observability]
+enabled = true

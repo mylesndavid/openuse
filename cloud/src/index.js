@@ -1,0 +1,385 @@
+// Open Use Cloud — Cloudflare Worker + Durable Objects.
+//
+//   POST /api/accounts            create an account → { ownerKey }   (key: ouk_<account>_<secret>)
+//   /api/*                        owner API (Bearer owner key)
+//   GET  /device  (WebSocket)     computers connect here (Bearer owner key)
+//   POST /mcp                     MCP Streamable HTTP for agents (Bearer ou_<account>_<secret>)
+//   everything else               static site (public/)
+//
+// Each account is one Durable Object. It holds its computers' WebSockets (hibernating),
+// agent keys (hashed), and recent activity. Wire protocol matches the self-hosted relay.
+
+import { DurableObject } from 'cloudflare:workers';
+import toolsModule from '../../server/src/tools.js';
+
+const { TOOLS, toolsFor } = toolsModule;
+const VERSION = '0.1.0';
+const CALL_TIMEOUT_MS = 90_000;
+const ALPHABET = 'abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+const INSTRUCTIONS = `Open Use lets you operate real computers that their owner has shared with you.
+- Call list_computers first if you are unsure which computer to use.
+- Desktop: call screenshot, then act with click / type_text / press_keys / scroll using coordinates from the latest screenshot. Take a new screenshot after actions that change the screen.
+- Browser: browser_open a URL, then browser_snapshot and act on elements by [ref]. The browser is a separate Chrome profile on that computer.
+- The owner can switch Use off at any moment; if a call says Use is off, stop and tell the user.`;
+
+const CORS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'Authorization, Content-Type, Mcp-Session-Id, Mcp-Protocol-Version',
+  'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
+  'Access-Control-Expose-Headers': 'Mcp-Session-Id',
+};
+
+function rand(len) {
+  const bytes = crypto.getRandomValues(new Uint8Array(len));
+  let s = '';
+  for (const b of bytes) s += ALPHABET[b % ALPHABET.length];
+  return s;
+}
+async function sha256(s) {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+function json(body, status = 200, headers = {}) {
+  return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', ...CORS, ...headers } });
+}
+function bearer(req) {
+  const h = req.headers.get('Authorization') || '';
+  return h.startsWith('Bearer ') ? h.slice(7).trim() : null;
+}
+// ouk_<acct>_<secret> or ou_<acct>_<secret>
+function accountOf(key, prefix) {
+  if (!key || !key.startsWith(prefix + '_')) return null;
+  const parts = key.split('_');
+  return parts.length === 3 && /^[A-Za-z0-9]{12}$/.test(parts[1]) ? parts[1] : null;
+}
+
+export default {
+  async fetch(req, env) {
+    const url = new URL(req.url);
+    if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
+
+    if (url.pathname === '/health') return json({ name: 'open-use', version: VERSION, edge: req.cf?.colo });
+
+    if (url.pathname === '/api/accounts' && req.method === 'POST') {
+      // Light abuse guard: per-IP rate limit via the account-creation limiter object.
+      const ip = req.headers.get('CF-Connecting-IP') || 'unknown';
+      const limiter = env.ACCOUNT.get(env.ACCOUNT.idFromName('limiter'));
+      if (!(await limiter.allow(ip))) return json({ error: 'Too many accounts from this network. Try again later.' }, 429);
+      const account = rand(12);
+      const ownerKey = `ouk_${account}_${rand(40)}`;
+      const stub = env.ACCOUNT.get(env.ACCOUNT.idFromName(account));
+      await stub.init(account, await sha256(ownerKey));
+      return json({ account, ownerKey }, 201);
+    }
+
+    if (url.pathname === '/mcp' || url.pathname === '/mcp/') {
+      if (req.method === 'GET') return json({ error: 'This server answers with JSON; no SSE stream.' }, 405, { Allow: 'POST' });
+      if (req.method === 'DELETE') return json({});
+      const key = bearer(req) || url.searchParams.get('token');
+      const account = accountOf(key, 'ou');
+      if (!account) return json({ jsonrpc: '2.0', id: null, error: { code: -32001, message: 'Missing or invalid Open Use agent key.' } }, 401, { 'WWW-Authenticate': 'Bearer realm="open-use"' });
+      return env.ACCOUNT.get(env.ACCOUNT.idFromName(account)).fetch(req);
+    }
+
+    if (url.pathname === '/device' || url.pathname.startsWith('/api/')) {
+      const key = bearer(req) || url.searchParams.get('key');
+      const account = accountOf(key, 'ouk');
+      if (!account) return json({ error: 'Owner key required' }, 401);
+      return env.ACCOUNT.get(env.ACCOUNT.idFromName(account)).fetch(req);
+    }
+
+    return env.ASSETS.fetch(req);
+  },
+};
+
+class UserError extends Error {}
+const toolError = (text) => ({ content: [{ type: 'text', text }], isError: true });
+
+export class Account extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.pending = new Map(); // call id -> { resolve, reject, timer, socket }
+    this.activity = null;
+    this.ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('{"type":"ping"}', '{"type":"pong"}'));
+  }
+
+  // ---------- RPC ----------
+  async init(account, ownerHash) {
+    await this.ctx.storage.put({ account, ownerHash, tokens: [], devices: {}, createdAt: Date.now() });
+  }
+
+  // Used only by the "limiter" instance.
+  async allow(ip) {
+    const key = `rl:${ip}`;
+    const now = Date.now();
+    const rec = (await this.ctx.storage.get(key)) || { n: 0, since: now };
+    if (now - rec.since > 3600_000) { rec.n = 0; rec.since = now; }
+    rec.n += 1;
+    await this.ctx.storage.put(key, rec);
+    return rec.n <= 20;
+  }
+
+  // ---------- helpers ----------
+  async checkOwner(key) {
+    const h = await this.ctx.storage.get('ownerHash');
+    return !!h && !!key && h === (await sha256(key));
+  }
+
+  sockets() {
+    return this.ctx.getWebSockets('device').map((ws) => ({ ws, a: ws.deserializeAttachment() || {} })).filter((s) => s.a.info);
+  }
+
+  async loadActivity() {
+    if (!this.activity) this.activity = (await this.ctx.storage.get('activity')) || [];
+    return this.activity;
+  }
+  async pushActivity(entry) {
+    const list = await this.loadActivity();
+    const i = list.findIndex((e) => e.id === entry.id);
+    if (i >= 0) list[i] = entry;
+    else list.push(entry);
+    if (list.length > 150) list.splice(0, list.length - 150);
+    if (entry.status !== 'running') await this.ctx.storage.put('activity', list);
+  }
+
+  async listComputers(token) {
+    const known = (await this.ctx.storage.get('devices')) || {};
+    const live = new Map(this.sockets().map((s) => [s.a.info.id, s]));
+    for (const [id, s] of live) known[id] = { ...known[id], ...s.a.info };
+    return Object.values(known)
+      .filter((d) => !token || !token.computers || token.computers.includes(d.id))
+      .map((d) => {
+        const s = live.get(d.id);
+        return {
+          id: d.id,
+          name: d.name,
+          model: d.model,
+          os: d.os,
+          online: !!s,
+          use_on: !!(s && s.a.enabled),
+          capabilities: (s && s.a.info.capabilities) || d.capabilities || [],
+          displays: s && s.a.info.displays,
+          last_seen: s ? Date.now() : d.lastSeenAt,
+        };
+      });
+  }
+
+  async resolveComputer(token, requested) {
+    const visible = await this.listComputers(token);
+    if (requested) {
+      const q = String(requested).toLowerCase();
+      const hit = visible.find((c) => c.id === requested) || visible.find((c) => (c.name || '').toLowerCase() === q) || visible.find((c) => (c.name || '').toLowerCase().includes(q));
+      if (!hit) throw new UserError(`No computer named "${requested}". Available: ${visible.map((c) => c.name).join(', ') || 'none'}.`);
+      return hit;
+    }
+    const on = visible.filter((c) => c.use_on);
+    if (on.length === 1) return on[0];
+    if (!on.length) {
+      if (!visible.length) throw new UserError('No computers are registered with Open Use yet.');
+      throw new UserError(`Use is off on every computer (${visible.map((c) => `${c.name}: ${c.online ? 'online, Use off' : 'offline'}`).join('; ')}). Ask the owner to turn Use on in the Open Use app.`);
+    }
+    throw new UserError(`Several computers have Use on: ${on.map((c) => c.name).join(', ')}. Pass "computer".`);
+  }
+
+  async callDevice(computer, tool, args, token) {
+    const s = this.sockets().find((x) => x.a.info.id === computer.id);
+    if (!s) throw new UserError(`${computer.name} is offline.`);
+    if (!s.a.enabled) throw new UserError(`Use is off on ${computer.name}. Ask the owner to turn it on in the Open Use app.`);
+    const def = TOOLS.find((t) => t.name === tool);
+    if (def.scope && !(s.a.info.capabilities || []).includes(def.scope)) throw new UserError(`${computer.name} does not offer ${def.scope} control.`);
+
+    const id = rand(12);
+    const started = Date.now();
+    const shown = { ...args };
+    if (typeof shown.text === 'string' && shown.text.length > 120) shown.text = shown.text.slice(0, 117) + '…';
+    const entry = { id, at: started, tool, args: shown, agent: token.name, tokenId: token.id, computer: computer.name, computerId: computer.id, status: 'running' };
+    await this.pushActivity(entry);
+
+    const finish = (status, error) => {
+      entry.status = status;
+      entry.ms = Date.now() - started;
+      if (error) entry.error = String(error).slice(0, 300);
+      return this.pushActivity(entry);
+    };
+
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.pending.delete(id);
+        finish('error', 'Timed out');
+        reject(new UserError(`${computer.name} did not answer within ${CALL_TIMEOUT_MS / 1000}s.`));
+      }, CALL_TIMEOUT_MS);
+      this.pending.set(id, {
+        socket: s.ws,
+        resolve: async (msg) => {
+          clearTimeout(timer);
+          if (msg.ok) { await finish('ok'); resolve(msg.content); }
+          else { await finish('error', msg.error); reject(new UserError(msg.error || 'The computer reported an error.')); }
+        },
+        reject: async (err) => { clearTimeout(timer); await finish('error', err.message); reject(err); },
+      });
+      s.ws.send(JSON.stringify({ type: 'call', id, tool, args, agent: { name: token.name, tokenId: token.id } }));
+    });
+  }
+
+  async findToken(secret) {
+    if (!secret) return null;
+    const h = await sha256(secret);
+    const tokens = (await this.ctx.storage.get('tokens')) || [];
+    return tokens.find((t) => t.hash === h) || null;
+  }
+
+  async touchToken(id) {
+    const tokens = (await this.ctx.storage.get('tokens')) || [];
+    const t = tokens.find((x) => x.id === id);
+    if (!t) return;
+    t.lastUsedAt = Date.now();
+    t.calls = (t.calls || 0) + 1;
+    await this.ctx.storage.put('tokens', tokens);
+  }
+
+  // ---------- HTTP ----------
+  async fetch(req) {
+    const url = new URL(req.url);
+    if (url.pathname === '/mcp' || url.pathname === '/mcp/') return this.mcp(req, url);
+    const key = bearer(req) || url.searchParams.get('key');
+    if (!(await this.checkOwner(key))) return json({ error: 'Owner key required' }, 401);
+    if (url.pathname === '/device') {
+      if (req.headers.get('Upgrade') !== 'websocket') return json({ error: 'Expected WebSocket' }, 426);
+      const pair = new WebSocketPair();
+      this.ctx.acceptWebSocket(pair[1], ['device']);
+      return new Response(null, { status: 101, webSocket: pair[0] });
+    }
+    return this.api(req, url);
+  }
+
+  async api(req, url) {
+    const parts = url.pathname.split('/').filter(Boolean);
+    const m = req.method;
+    if (parts[1] === 'devices' && parts.length === 2 && m === 'GET') return json({ devices: await this.listComputers(null) });
+    if (parts[1] === 'devices' && parts[3] === 'disable' && m === 'POST') {
+      const s = this.sockets().find((x) => x.a.info.id === parts[2]);
+      if (s) s.ws.send(JSON.stringify({ type: 'set-enabled', enabled: false, reason: 'remote' }));
+      return json({ ok: !!s });
+    }
+    if (parts[1] === 'devices' && parts.length === 3 && m === 'DELETE') {
+      if (this.sockets().some((x) => x.a.info.id === parts[2])) return json({ error: 'Computer is online' }, 409);
+      const devices = (await this.ctx.storage.get('devices')) || {};
+      delete devices[parts[2]];
+      await this.ctx.storage.put('devices', devices);
+      return json({ ok: true });
+    }
+    if (parts[1] === 'tokens' && m === 'GET') {
+      const tokens = (await this.ctx.storage.get('tokens')) || [];
+      return json({ tokens: tokens.map(({ hash, ...t }) => t) });
+    }
+    if (parts[1] === 'tokens' && m === 'POST') {
+      const body = await req.json().catch(() => ({}));
+      const account = await this.ctx.storage.get('account');
+      const secret = `ou_${account}_${rand(36)}`;
+      const scopes = (Array.isArray(body.scopes) && body.scopes.length ? body.scopes : ['desktop', 'browser']).filter((s) => ['desktop', 'browser'].includes(s));
+      const token = { id: 'tok_' + rand(10), name: String(body.name || 'Agent').slice(0, 60), prefix: secret.slice(0, 9), hash: await sha256(secret), scopes, computers: Array.isArray(body.computers) && body.computers.length ? body.computers : null, createdAt: Date.now(), lastUsedAt: null, calls: 0 };
+      const tokens = (await this.ctx.storage.get('tokens')) || [];
+      tokens.push(token);
+      await this.ctx.storage.put('tokens', tokens);
+      const { hash, ...pub } = token;
+      return json({ token: pub, secret }, 201);
+    }
+    if (parts[1] === 'tokens' && parts.length === 3 && m === 'DELETE') {
+      const tokens = (await this.ctx.storage.get('tokens')) || [];
+      const next = tokens.filter((t) => t.id !== parts[2]);
+      await this.ctx.storage.put('tokens', next);
+      return json({ ok: next.length !== tokens.length }, next.length !== tokens.length ? 200 : 404);
+    }
+    if (parts[1] === 'activity' && m === 'GET') return json({ activity: (await this.loadActivity()).slice(-150) });
+    return json({ error: 'Not found' }, 404);
+  }
+
+  async mcp(req, url) {
+    if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
+    const token = await this.findToken(bearer(req) || url.searchParams.get('token'));
+    if (!token) return json({ jsonrpc: '2.0', id: null, error: { code: -32001, message: 'Missing or invalid Open Use agent key.' } }, 401, { 'WWW-Authenticate': 'Bearer realm="open-use"' });
+    let body;
+    try { body = await req.json(); } catch { return json({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }, 400); }
+    const batch = Array.isArray(body);
+    const results = (await Promise.all((batch ? body : [body]).map((m) => this.rpc(m, token)))).filter(Boolean);
+    if (!results.length) return new Response(null, { status: 202, headers: CORS });
+    const headers = !batch && body.method === 'initialize' ? { 'Mcp-Session-Id': rand(24) } : {};
+    return json(batch ? results : results[0], 200, headers);
+  }
+
+  async rpc(msg, token) {
+    const { id, method, params = {} } = msg || {};
+    const reply = (result) => ({ jsonrpc: '2.0', id, result });
+    const fail = (code, message) => ({ jsonrpc: '2.0', id, error: { code, message } });
+    switch (method) {
+      case 'initialize':
+        return reply({ protocolVersion: params.protocolVersion || '2025-06-18', capabilities: { tools: { listChanged: false } }, serverInfo: { name: 'open-use', title: 'Open Use', version: VERSION }, instructions: INSTRUCTIONS });
+      case 'ping':
+        return reply({});
+      case 'tools/list':
+        return reply({ tools: toolsFor(token.scopes) });
+      case 'tools/call': {
+        const name = params.name;
+        const args = params.arguments || {};
+        const def = TOOLS.find((t) => t.name === name);
+        if (!def) return fail(-32602, `Unknown tool: ${name}`);
+        if (def.scope && !token.scopes.includes(def.scope)) return reply(toolError(`This agent key does not allow ${def.scope} control.`));
+        this.ctx.waitUntil(this.touchToken(token.id));
+        try {
+          if (name === 'list_computers') return reply({ content: [{ type: 'text', text: JSON.stringify(await this.listComputers(token), null, 2) }] });
+          const computer = await this.resolveComputer(token, args.computer);
+          const { computer: _c, ...rest } = args;
+          const content = await this.callDevice(computer, name, rest, token);
+          return reply({ content: Array.isArray(content) && content.length ? content : [{ type: 'text', text: 'Done.' }] });
+        } catch (err) {
+          if (err instanceof UserError) return reply(toolError(err.message));
+          return reply(toolError('Internal error: ' + err.message));
+        }
+      }
+      default:
+        if (id === undefined || id === null) return null;
+        return fail(-32601, `Method not found: ${method}`);
+    }
+  }
+
+  // ---------- WebSocket (hibernation API) ----------
+  async webSocketMessage(ws, raw) {
+    let msg;
+    try { msg = JSON.parse(typeof raw === 'string' ? raw : new TextDecoder().decode(raw)); } catch { return; }
+    const a = ws.deserializeAttachment() || {};
+    if (msg.type === 'hello') {
+      const d = msg.device || {};
+      const info = { id: String(d.id), name: d.name, model: d.model, os: d.os, capabilities: d.capabilities || [], displays: d.displays };
+      for (const s of this.sockets()) if (s.ws !== ws && s.a.info.id === info.id) s.ws.close(4000, 'Replaced by a newer connection');
+      ws.serializeAttachment({ info, enabled: !!msg.enabled });
+      const devices = (await this.ctx.storage.get('devices')) || {};
+      devices[info.id] = { ...devices[info.id], id: info.id, name: info.name, model: info.model, os: info.os, capabilities: info.capabilities, lastSeenAt: Date.now(), firstSeenAt: devices[info.id]?.firstSeenAt || Date.now() };
+      await this.ctx.storage.put('devices', devices);
+      ws.send(JSON.stringify({ type: 'welcome', version: VERSION }));
+      return;
+    }
+    if (!a.info) return;
+    if (msg.type === 'state') {
+      a.enabled = !!msg.enabled;
+      if (msg.device) Object.assign(a.info, msg.device);
+      ws.serializeAttachment(a);
+      if (!a.enabled) {
+        for (const [id, p] of this.pending) if (p.socket === ws) { this.pending.delete(id); p.reject(new UserError(`Use was turned off on ${a.info.name}.`)); }
+      }
+    } else if (msg.type === 'result') {
+      const p = this.pending.get(msg.id);
+      if (p) { this.pending.delete(msg.id); p.resolve(msg); }
+    }
+  }
+
+  async webSocketClose(ws) {
+    const a = ws.deserializeAttachment() || {};
+    for (const [id, p] of this.pending) if (p.socket === ws) { this.pending.delete(id); p.reject(new UserError(`${a.info?.name || 'The computer'} disconnected.`)); }
+    if (a.info) {
+      const devices = (await this.ctx.storage.get('devices')) || {};
+      if (devices[a.info.id]) { devices[a.info.id].lastSeenAt = Date.now(); await this.ctx.storage.put('devices', devices); }
+    }
+  }
+  async webSocketError(ws) { return this.webSocketClose(ws); }
+}

@@ -1,0 +1,48 @@
+{
+  "name": "open-use",
+  "productName": "Open Use",
+  "version": "0.1.0",
+  "description": "Let any agent use your computer — on your terms.",
+  "main": "src/main.js",
+  "private": true,
+  "scripts": {
+    "native": "mkdir -p build && swiftc -O native/ou-input.swift -o build/ou-input",
+    "start": "npm run native && npm run sync && electron .",
+    "dist": "npm run native && npm run sync && electron-builder --mac --dir",
+    "icon": "electron scripts/render-icon.js",
+    "sync": "mkdir -p src/relay && cp ../server/src/*.js src/relay/"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "playwright-core": "^1.49.0",
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "dev.openuse.app",
+    "productName": "Open Use",
+    "mac": {
+      "category": "public.app-category.developer-tools",
+      "icon": "build/icon.icns",
+      "target": "dir",
+      "identity": null,
+      "extendInfo": {
+        "NSAppleEventsUsageDescription": "Open Use lets agents you approve operate apps on this Mac.",
+        "LSUIElement": false
+      }
+    },
+    "files": [
+      "src/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "build/ou-input",
+        "to": "ou-input"
+      }
+    ]
+  }
+}
