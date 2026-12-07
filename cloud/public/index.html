@@ -3,182 +3,362 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Open Use — let any agent use your computer</title>
-<meta name="description" content="Open Use turns your Mac into an MCP server any agent can drive — desktop and browser — only while you say so." />
+<title>Open Use — your computer, for any agent</title>
+<meta name="description" content="Open Use gives any AI agent your screen, keyboard and browser over MCP — only while your switch is on." />
 <meta property="og:title" content="Open Use" />
-<meta property="og:description" content="Let any agent use your computer. On your terms." />
+<meta property="og:description" content="Your computer, for any agent. One switch decides when." />
+<meta name="theme-color" content="#f3f5f8" />
 <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet" />
 <style>
-  :root { --bg:#0a0b0d; --text:#eef1f5; --muted:#8d95a3; --line:rgba(255,255,255,.08); --green:#34d399; --mono:ui-monospace,"SF Mono",Menlo,monospace; }
-  *{box-sizing:border-box} html{scroll-behavior:smooth}
-  body{margin:0;background:var(--bg);color:var(--text);font:16px/1.6 -apple-system,BlinkMacSystemFont,"SF Pro Text","Inter",system-ui,sans-serif;-webkit-font-smoothing:antialiased;overflow-x:hidden}
-  a{color:inherit;text-decoration:none}
-  .wrap{max-width:1120px;margin:0 auto;padding:0 28px}
-  nav{position:sticky;top:0;z-index:10;backdrop-filter:blur(16px) saturate(1.5);background:rgba(10,11,13,.6);border-bottom:1px solid var(--line)}
-  nav .wrap{display:flex;align-items:center;height:62px;gap:28px}
-  .logo{display:flex;align-items:center;gap:10px;font-weight:650;letter-spacing:-.02em}
-  nav .links{display:flex;gap:24px;margin-left:auto;font-size:14px;color:var(--muted)} nav .links a:hover{color:var(--text)}
-  .btn{display:inline-flex;align-items:center;gap:9px;border-radius:999px;padding:11px 20px;font-weight:600;font-size:15px;transition:transform .2s,box-shadow .2s}
-  .btn.metal{color:#0b0c0f;background:linear-gradient(180deg,#ffffff,#cfd6df 60%,#aeb7c3);box-shadow:0 0 0 1px rgba(255,255,255,.5) inset,0 -2px 0 rgba(0,0,0,.12) inset,0 10px 30px -8px rgba(180,200,230,.45)}
-  .btn.metal:hover{transform:translateY(-1px);box-shadow:0 0 0 1px rgba(255,255,255,.6) inset,0 14px 40px -8px rgba(180,200,230,.6)}
-  .btn.ghost{color:var(--text);box-shadow:0 0 0 1px var(--line) inset} .btn.ghost:hover{background:rgba(255,255,255,.04)}
-  nav .btn{padding:7px 15px;font-size:13.5px}
+  :root {
+    --page: #f3f5f8; --white: #ffffff; --ink: #0b0d12; --ink-2: #3a404c; --muted: #6b7280; --faint: #9aa1ad;
+    --line: #e3e7ee; --line-2: #d6dbe4; --accent: #3355ff; --accent-ink: #2440e0; --accent-soft: rgba(51, 85, 255, 0.08);
+    --mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, monospace;
+    --sans: "Geist", -apple-system, BlinkMacSystemFont, "Inter", system-ui, sans-serif;
+    --ease: cubic-bezier(0.23, 1, 0.32, 1);
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: var(--page); color: var(--ink); font: 16px/1.55 var(--sans); -webkit-font-smoothing: antialiased; }
+  a { color: inherit; text-decoration: none; }
+  ::selection { background: var(--accent-soft); }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 0 32px; }
+  .label { font: 500 12px/1 var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
 
-  .hero{position:relative;padding:110px 0 70px;text-align:center}
-  .hero::before{content:'';position:absolute;inset:-200px 0 auto;height:900px;pointer-events:none;
-    background:radial-gradient(600px 380px at 50% 18%,rgba(160,185,225,.22),transparent 70%),radial-gradient(900px 500px at 50% 0%,rgba(90,110,150,.18),transparent 70%)}
-  .eyebrow{display:inline-flex;gap:8px;align-items:center;font-size:13px;color:var(--muted);padding:6px 12px;border-radius:999px;box-shadow:0 0 0 1px var(--line) inset;background:rgba(255,255,255,.02)}
-  .eyebrow b{color:var(--text);font-weight:600}
-  .pulse{width:7px;height:7px;border-radius:50%;background:var(--green);box-shadow:0 0 12px var(--green);animation:pulse 2s infinite}
-  @keyframes pulse{50%{opacity:.35}}
-  h1{font:700 clamp(46px,7.4vw,92px)/1 -apple-system,"SF Pro Display",system-ui;letter-spacing:-.045em;margin:26px auto 22px;max-width:900px;
-    background:linear-gradient(180deg,#ffffff 0%,#dfe5ee 45%,#8e99a8 100%);-webkit-background-clip:text;background-clip:text;color:transparent}
-  .sub{font-size:20px;color:var(--muted);max-width:640px;margin:0 auto 36px;line-height:1.5}
-  .cta{display:flex;gap:12px;justify-content:center;flex-wrap:wrap}
+  /* nav */
+  nav { position: sticky; top: 0; z-index: 20; background: rgba(243, 245, 248, 0.82); backdrop-filter: saturate(1.4) blur(14px); -webkit-backdrop-filter: saturate(1.4) blur(14px); border-bottom: 1px solid transparent; transition: border-color 0.2s; }
+  nav.scrolled { border-bottom-color: var(--line); }
+  nav .wrap { height: 64px; display: flex; align-items: center; gap: 28px; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 17px; letter-spacing: -0.02em; }
+  .links { margin-left: auto; display: flex; gap: 26px; }
+  .links a { font: 500 12.5px var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-2); }
+  .links a:hover { color: var(--ink); }
 
-  /* App mock */
-  .stage{position:relative;margin:80px auto 0;max-width:980px;perspective:1600px}
-  .window{border-radius:18px;overflow:hidden;text-align:left;transform:rotateX(9deg);transform-origin:50% 0;
-    background:#f7f7f5;color:#1f1f1d;box-shadow:0 0 0 1px rgba(255,255,255,.12),0 60px 120px -30px rgba(0,0,0,.8),0 30px 60px -30px rgba(140,170,220,.25);display:grid;grid-template-columns:210px 1fr;min-height:470px}
-  .glowedge{position:absolute;inset:-3px;border-radius:21px;pointer-events:none;transform:rotateX(9deg);transform-origin:50% 0;
-    background:conic-gradient(from var(--a),#c9d3e0,#fff,#8fa3bf,#e9eef5,#b9c6d8,#fff,#c9d3e0);animation:spin 5s linear infinite;
-    -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;padding:3px;filter:drop-shadow(0 0 18px rgba(160,190,240,.8))}
-  @property --a{syntax:'<angle>';inherits:false;initial-value:0deg} @keyframes spin{to{--a:360deg}}
-  .side{background:#efefed;padding:20px 12px;border-right:1px solid rgba(0,0,0,.06);font-size:13px}
-  .tl{display:flex;gap:7px;margin-bottom:22px} .tl i{width:11px;height:11px;border-radius:50%;background:#ff5f57} .tl i:nth-child(2){background:#febc2e} .tl i:nth-child(3){background:#28c840}
-  .si{display:flex;align-items:center;gap:8px;padding:6px 9px;border-radius:7px;color:#3a3a37} .si.on{background:rgba(0,0,0,.06);font-weight:600}
-  .si .d{margin-left:auto;width:7px;height:7px;border-radius:50%;background:#22a565;box-shadow:0 0 8px rgba(34,165,101,.6)} .si .d.off{background:#bbb;box-shadow:none}
-  .sl{font-size:11px;color:#a19f9a;font-weight:600;padding:14px 9px 5px}
-  .mainm{padding:26px 30px}
-  .heroc{border-radius:16px;padding:22px 24px;display:flex;align-items:center;gap:22px;
-    background:radial-gradient(120% 140% at 0 0,rgba(255,255,255,.6),transparent 50%),repeating-linear-gradient(90deg,rgba(255,255,255,.07) 0 1px,rgba(0,0,0,.02) 1px 2px),linear-gradient(180deg,#f6f7f9,#e2e6eb 62%,#c9cfd7);
-    box-shadow:0 0 0 .5px rgba(15,20,30,.16),0 1px 0 #fff inset,0 20px 40px -22px rgba(40,52,70,.3)}
-  .heroc .n{font:700 21px -apple-system,BlinkMacSystemFont,"SF Pro Display",system-ui,sans-serif;letter-spacing:-.02em} .heroc .m{font-size:12.5px;color:#73726e}
-  .sw{margin-left:auto;width:84px;height:42px;border-radius:99px;position:relative;background:linear-gradient(180deg,#1c9a5c,#39c27f);box-shadow:inset 0 2px 6px rgba(0,50,20,.45),0 0 22px rgba(34,165,101,.45)}
-  .sw i{position:absolute;top:4px;right:4px;width:34px;height:34px;border-radius:50%;background:radial-gradient(circle at 50% 28%,rgba(255,255,255,.95),transparent 45%),conic-gradient(from 200deg,#f4f6f9,#a7b0bd,#fff,#8e99a8,#eef1f5,#b3bcc8,#f4f6f9);box-shadow:0 3px 8px rgba(20,30,45,.35)}
-  .lbl{font-size:11px;font-weight:700;letter-spacing:.06em;color:#22a565;margin-right:12px}
-  .feed{margin-top:18px;border-radius:12px;background:#fff;box-shadow:0 0 0 .5px rgba(15,15,10,.09),0 6px 22px -10px rgba(15,15,10,.12);overflow:hidden}
-  .fr{display:flex;align-items:center;gap:12px;padding:11px 16px;font-size:13.5px;border-top:1px solid rgba(0,0,0,.05);opacity:0;transform:translateY(6px);animation:in .5s forwards}
-  .fr:first-child{border-top:0} .fr b{font-weight:600} .fr .t{margin-left:auto;color:#a19f9a;font-size:12px;font-variant-numeric:tabular-nums}
-  .fr .ic{width:28px;height:28px;border-radius:8px;display:grid;place-items:center;background:rgba(0,0,0,.045);color:#73726e}
-  .fr:nth-child(1){animation-delay:.6s}.fr:nth-child(2){animation-delay:1.4s}.fr:nth-child(3){animation-delay:2.2s}.fr:nth-child(4){animation-delay:3s}
-  @keyframes in{to{opacity:1;transform:none}}
-  .pill{position:absolute;top:-22px;left:50%;transform:translateX(-50%);z-index:3;display:flex;align-items:center;gap:10px;padding:9px 12px;border-radius:99px;white-space:nowrap;font-size:13.5px;
-    background:linear-gradient(180deg,rgba(36,38,44,.95),rgba(18,19,23,.96));box-shadow:0 0 0 .5px rgba(255,255,255,.18) inset,0 18px 50px rgba(0,0,0,.5)}
-  .pill .o{width:18px;height:18px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff,#c7d2e2 35%,#6d7f9b 70%,#39475d);box-shadow:0 0 12px rgba(160,190,240,.8)}
-  .pill .k{font-size:11.5px;color:rgba(235,240,248,.7);padding:3px 8px;border-radius:99px;background:rgba(255,255,255,.08)}
-  .pill span.w{color:rgba(235,240,248,.6)}
+  .btn { display: inline-flex; align-items: center; gap: 9px; height: 42px; padding: 0 18px; border-radius: 10px; font: 500 13px var(--mono); letter-spacing: 0.06em; text-transform: uppercase; border: 0; cursor: pointer; transition: background-color 0.15s var(--ease), transform 0.12s var(--ease), box-shadow 0.15s var(--ease); -webkit-tap-highlight-color: transparent; }
+  .btn:active { transform: scale(0.97); }
+  .btn:focus-visible, .tab:focus-visible, .switch:focus-visible, .copy:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+  .btn-ink { background: var(--ink); color: #fff; }
+  .btn-ink:hover { background: #22262f; }
+  .btn-line { background: var(--white); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line-2); }
+  .btn-line:hover { box-shadow: inset 0 0 0 1px var(--faint); }
+  .btn .soon { font-size: 10.5px; padding: 3px 6px; border-radius: 5px; background: rgba(255,255,255,.16); }
+  nav .btn { height: 36px; padding: 0 14px; font-size: 12px; }
 
-  section{padding:110px 0}
-  .kicker{font-size:13px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
-  h2{font:700 clamp(32px,4.4vw,52px)/1.05 -apple-system,BlinkMacSystemFont,"SF Pro Display",system-ui,sans-serif;letter-spacing:-.035em;margin:12px 0 18px}
-  .lead{color:var(--muted);font-size:18px;max-width:620px}
-  .grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:48px}
-  .card{border-radius:18px;padding:26px;background:linear-gradient(180deg,rgba(255,255,255,.04),rgba(255,255,255,.015));box-shadow:0 0 0 1px var(--line) inset}
-  .card .num{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;font-weight:700;font-size:14px;color:#0b0c0f;margin-bottom:18px;
-    background:linear-gradient(180deg,#fff,#c3cbd6);box-shadow:0 0 0 1px rgba(255,255,255,.5) inset,0 6px 16px -6px rgba(180,200,230,.5)}
-  .card h3{margin:0 0 6px;font-size:18px;letter-spacing:-.01em} .card p{margin:0;color:var(--muted);font-size:15px}
-  .code{margin-top:44px;border-radius:16px;overflow:hidden;background:#111317;box-shadow:0 0 0 1px var(--line) inset,0 40px 80px -40px rgba(0,0,0,.8)}
-  .code .bar{display:flex;gap:7px;padding:14px 16px;border-bottom:1px solid var(--line)} .code .bar i{width:10px;height:10px;border-radius:50%;background:#2a2d33}
-  .code pre{margin:0;padding:22px 24px;font:14px/1.75 var(--mono);color:#cfd6df;overflow:auto} .code .c{color:#6b7381} .code .s{color:#e6b98a} .code .k{color:#9ec1ff}
-  .tools{display:flex;flex-wrap:wrap;gap:8px;margin-top:30px} .tools span{font:13px var(--mono);padding:6px 11px;border-radius:9px;color:#cfd6df;background:rgba(255,255,255,.04);box-shadow:0 0 0 1px var(--line) inset}
-  .split{display:grid;grid-template-columns:1fr 1fr;gap:60px;align-items:center}
-  .safe{display:flex;flex-direction:column;gap:14px}
-  .safe div{display:flex;gap:14px;padding:18px;border-radius:14px;box-shadow:0 0 0 1px var(--line) inset}
-  .safe b{display:block;margin-bottom:2px} .safe span{color:var(--muted);font-size:15px}
-  .bigk{font:600 64px -apple-system,BlinkMacSystemFont,system-ui,sans-serif;letter-spacing:.06em;text-align:center;padding:70px 0;border-radius:24px;
-    background:radial-gradient(circle at 50% 0,rgba(255,255,255,.08),transparent 60%),linear-gradient(180deg,#16181c,#0d0e11);box-shadow:0 0 0 1px var(--line) inset}
-  .bigk small{display:block;font-size:15px;font-weight:450;letter-spacing:0;color:var(--muted);margin-top:10px}
-  .final{text-align:center;padding:130px 0 140px}
-  footer{border-top:1px solid var(--line);padding:30px 0;color:var(--muted);font-size:13.5px} footer .wrap{display:flex;gap:20px}
-  @media(max-width:820px){.window{grid-template-columns:1fr}.side{display:none}.grid3,.split{grid-template-columns:1fr}nav .links{display:none}}
+  /* hero */
+  .hero { padding: 88px 0 40px; text-align: center; }
+  h1 { font: 600 clamp(44px, 7vw, 84px)/1.0 var(--sans); letter-spacing: -0.045em; margin: 20px auto 20px; max-width: 900px; }
+  h1 em { font-style: normal; color: var(--accent); }
+  .sub { font-size: 19px; color: var(--ink-2); max-width: 620px; margin: 0 auto 32px; }
+  .cta { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+  .meta { margin-top: 18px; font: 400 12.5px var(--mono); color: var(--muted); letter-spacing: 0.02em; }
+
+  /* demo */
+  .demo { margin: 64px auto 0; max-width: 960px; }
+  .demo-bar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; padding: 0 4px; }
+  .switch-wrap { display: flex; align-items: center; gap: 14px; }
+  .switch { position: relative; width: 64px; height: 36px; border-radius: 999px; border: 0; padding: 0; cursor: pointer; background: #cfd5df; transition: background-color 0.25s var(--ease); -webkit-tap-highlight-color: transparent; }
+  .switch::after { content: ""; position: absolute; top: 4px; left: 4px; width: 28px; height: 28px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(11, 13, 18, 0.18), 0 0 0 0.5px rgba(11, 13, 18, 0.06); transition: transform 0.3s var(--ease); }
+  .switch[aria-checked="true"] { background: var(--accent); }
+  .switch[aria-checked="true"]::after { transform: translateX(28px); }
+  .switch:active::after { width: 32px; }
+  .switch[aria-checked="true"]:active::after { transform: translateX(24px); }
+  .state { text-align: left; }
+  .state b { display: block; font-weight: 600; font-size: 15px; letter-spacing: -0.01em; }
+  .state span { font: 400 12px var(--mono); color: var(--muted); }
+  .kbd { font: 500 12px var(--mono); color: var(--muted); }
+  .kbd kbd { font: inherit; padding: 3px 7px; border-radius: 6px; background: var(--white); box-shadow: inset 0 0 0 1px var(--line-2), 0 1px 0 var(--line-2); color: var(--ink-2); }
+
+  .screen { position: relative; border-radius: 16px; background: var(--white); box-shadow: 0 0 0 1px var(--line), 0 24px 60px -32px rgba(11, 13, 18, 0.28); overflow: hidden; transition: box-shadow 0.3s var(--ease); text-align: left; }
+  .screen.on { box-shadow: 0 0 0 2px var(--accent), 0 0 0 8px var(--accent-soft), 0 24px 60px -32px rgba(51, 85, 255, 0.35); }
+  .chrome { height: 44px; display: flex; align-items: center; gap: 8px; padding: 0 16px; border-bottom: 1px solid var(--line); }
+  .chrome i { width: 11px; height: 11px; border-radius: 50%; background: #e3e7ee; }
+  .url { margin-left: 16px; flex: 1; max-width: 420px; height: 26px; border-radius: 7px; background: var(--page); font: 400 12px/26px var(--mono); color: var(--muted); padding: 0 10px; }
+  .caption { position: absolute; top: 62px; left: 50%; transform: translate(-50%, -6px); opacity: 0; z-index: 3; display: flex; align-items: center; gap: 10px; padding: 8px 14px 8px 10px; border-radius: 999px; background: var(--ink); color: #fff; font-size: 13.5px; white-space: nowrap; box-shadow: 0 10px 30px -8px rgba(11, 13, 18, 0.45); transition: opacity 0.25s var(--ease), transform 0.25s var(--ease); }
+  .screen.on .caption { opacity: 1; transform: translate(-50%, 0); }
+  .caption img, .caption svg { width: 18px; height: 18px; }
+  .caption .what { color: rgba(255, 255, 255, 0.62); }
+  .caption .stop { font: 500 11px var(--mono); color: rgba(255, 255, 255, 0.6); padding-left: 10px; border-left: 1px solid rgba(255, 255, 255, 0.16); }
+
+  .app { display: grid; grid-template-columns: 1fr 1fr; gap: 0; min-height: 420px; }
+  .form { padding: 92px 40px 40px; border-right: 1px solid var(--line); }
+  .form h3 { margin: 0 0 4px; font-size: 20px; letter-spacing: -0.02em; }
+  .form p { margin: 0 0 22px; color: var(--muted); font-size: 14px; }
+  .field { margin-bottom: 14px; }
+  .field label { display: block; font: 500 11px var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); margin-bottom: 6px; }
+  .input { height: 40px; border-radius: 9px; box-shadow: inset 0 0 0 1px var(--line-2); padding: 0 12px; font-size: 15px; line-height: 40px; color: var(--ink); background: var(--white); transition: box-shadow 0.15s; white-space: nowrap; overflow: hidden; }
+  .input.focus { box-shadow: inset 0 0 0 1.5px var(--accent), 0 0 0 4px var(--accent-soft); }
+  .input .caret { display: inline-block; width: 1.5px; height: 18px; background: var(--accent); vertical-align: -3px; margin-left: 1px; animation: blink 1s steps(1) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+  .submit { margin-top: 8px; height: 40px; width: 100%; border-radius: 9px; background: var(--ink); color: #fff; font-weight: 500; font-size: 14px; display: grid; place-items: center; transition: transform 0.12s var(--ease), background-color 0.15s; }
+  .submit.press { transform: scale(0.97); background: #22262f; }
+  .list { padding: 92px 32px 32px; background: #fafbfc; }
+  .list .label { margin-bottom: 12px; }
+  .row { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 11px; background: var(--white); box-shadow: 0 0 0 1px var(--line); margin-bottom: 8px; font-size: 14px; }
+  .row .dot { width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; background: var(--page); font: 600 13px var(--sans); color: var(--ink-2); }
+  .row .amt { margin-left: auto; font: 500 13px var(--mono); }
+  .row .sub2 { display: block; color: var(--muted); font-size: 12px; }
+  .row.new { animation: rowin 0.45s var(--ease); box-shadow: 0 0 0 1px var(--accent), 0 0 0 4px var(--accent-soft); }
+  @keyframes rowin { from { opacity: 0; transform: translateY(-6px); } }
+
+  .cursor { position: absolute; z-index: 4; left: 0; top: 0; pointer-events: none; transform: translate(70%, 300px); transition: transform 0.7s var(--ease), opacity 0.3s; opacity: 0; }
+  .screen.on .cursor { opacity: 1; }
+  .cursor .tag { position: absolute; left: 18px; top: 20px; padding: 3px 8px; border-radius: 6px; background: var(--accent); color: #fff; font: 500 12px var(--sans); white-space: nowrap; }
+  .cursor.click svg { transform: scale(0.88); }
+  .cursor svg { transition: transform 0.12s var(--ease); transform-origin: 3px 3px; }
+
+  .off-note { position: absolute; inset: 44px 0 0; display: grid; place-items: center; background: rgba(250, 251, 252, 0.72); backdrop-filter: blur(2px); opacity: 0; pointer-events: none; transition: opacity 0.3s var(--ease); z-index: 5; }
+  .screen.off .off-note { opacity: 1; }
+  .off-note div { text-align: center; }
+  .off-note b { display: block; font-size: 18px; letter-spacing: -0.02em; }
+  .off-note span { font: 400 13px var(--mono); color: var(--muted); }
+
+  /* sections */
+  section { padding: 120px 0 0; }
+  .head { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; margin-bottom: 36px; }
+  h2 { font: 600 clamp(32px, 4.2vw, 48px)/1.05 var(--sans); letter-spacing: -0.035em; margin: 14px 0 0; max-width: 640px; }
+
+  .connect { display: grid; grid-template-columns: 300px 1fr; border-radius: 16px; background: var(--white); box-shadow: 0 0 0 1px var(--line); overflow: hidden; }
+  .tabs { border-right: 1px solid var(--line); padding: 10px; display: flex; flex-direction: column; gap: 2px; }
+  .tab { display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: 10px; border: 0; background: none; text-align: left; font: 500 15px var(--sans); color: var(--ink-2); cursor: pointer; transition: background-color 0.15s; }
+  .tab:hover { background: var(--page); }
+  .tab[aria-selected="true"] { background: var(--page); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line); }
+  .tab .logo { width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; background: var(--white); box-shadow: 0 0 0 1px var(--line); flex: none; }
+  .tab .logo svg { width: 17px; height: 17px; }
+  .panel { padding: 28px; min-width: 0; }
+  .steps { display: flex; flex-direction: column; gap: 22px; }
+  .step { display: grid; grid-template-columns: 28px 1fr; gap: 14px; }
+  .step .n { width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; font: 500 12px var(--mono); background: var(--page); color: var(--ink-2); }
+  .step > div { min-width: 0; }
+  .step b { display: block; font-weight: 600; font-size: 15px; margin: 3px 0 10px; }
+  pre { position: relative; margin: 0; padding: 16px 52px 16px 16px; border-radius: 11px; background: var(--ink); color: #e6e9ef; font: 400 13px/1.7 var(--mono); white-space: pre; overflow-x: auto; }
+  pre .s { color: #9db1ff; }
+  .copy { position: absolute; top: 10px; right: 10px; width: 32px; height: 32px; border-radius: 8px; border: 0; background: rgba(255, 255, 255, 0.08); color: #e6e9ef; cursor: pointer; display: grid; place-items: center; transition: background-color 0.15s, transform 0.12s var(--ease); }
+  .copy:hover { background: rgba(255, 255, 255, 0.14); }
+  .copy:active { transform: scale(0.94); }
+
+  .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+  .card { border-radius: 16px; background: var(--white); box-shadow: 0 0 0 1px var(--line); padding: 26px; }
+  .card .label { display: block; margin-bottom: 26px; }
+  .card h3 { margin: 0 0 6px; font-size: 18px; letter-spacing: -0.02em; }
+  .card p { margin: 0; color: var(--muted); font-size: 15px; }
+  .keys { display: flex; gap: 6px; margin-bottom: 22px; }
+  .keys kbd { min-width: 44px; height: 44px; padding: 0 10px; border-radius: 10px; display: grid; place-items: center; font: 500 18px var(--sans); background: var(--page); box-shadow: inset 0 0 0 1px var(--line-2), 0 2px 0 var(--line-2); color: var(--ink); }
+
+  .tools { display: flex; flex-wrap: wrap; gap: 8px; }
+  .tools span { font: 400 13px var(--mono); padding: 7px 11px; border-radius: 8px; background: var(--white); box-shadow: 0 0 0 1px var(--line); color: var(--ink-2); }
+  .tools span.b { color: var(--accent-ink); }
+
+  .final { text-align: center; padding: 140px 0 120px; }
+  .final h2 { margin: 0 auto 28px; }
+  footer { border-top: 1px solid var(--line); }
+  footer .wrap { height: 72px; display: flex; align-items: center; gap: 24px; font: 400 12.5px var(--mono); color: var(--muted); }
+  footer a:hover { color: var(--ink); }
+
+  @media (max-width: 860px) {
+    .wrap { padding: 0 20px; }
+    .links { display: none; }
+    nav .btn { margin-left: auto; }
+    .hero { padding-top: 56px; }
+    .app { grid-template-columns: 1fr; }
+    .list { display: none; }
+    .form { border-right: 0; padding: 88px 22px 26px; }
+    .connect { grid-template-columns: 1fr; }
+    .tabs { flex-direction: row; flex-wrap: wrap; border-right: 0; border-bottom: 1px solid var(--line); }
+    .tab { flex: none; padding: 8px 10px; font-size: 14px; } .tab .logo { width: 26px; height: 26px; } .panel { padding: 20px; }
+    .grid3 { grid-template-columns: 1fr; }
+    .head { flex-direction: column; align-items: flex-start; }
+    .demo-bar .kbd { display: none; }
+    .caption .stop { display: none; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { transition-duration: 0.01ms !important; animation: none !important; }
+  }
 </style>
 </head>
 <body>
-<nav><div class="wrap">
-  <a class="logo" href="/"><img src="/favicon.svg" width="26" height="26" alt="" />Open Use</a>
-  <div class="links"><a href="#how">How it works</a><a href="#agents">For agents</a><a href="#safety">Safety</a></div>
-  <a class="btn metal" href="#get">Get the Mac app</a>
+<nav id="nav"><div class="wrap">
+  <a class="brand" href="/" aria-label="Open Use home">
+    <svg width="34" height="20" viewBox="0 0 34 20" aria-hidden="true"><rect width="34" height="20" rx="10" fill="#3355ff"/><circle cx="24" cy="10" r="6.5" fill="#fff"/></svg>
+    Open Use
+  </a>
+  <div class="links"><a href="#connect">Connect</a><a href="#safety">Safety</a><a href="#tools">Tools</a></div>
+  <a class="btn btn-ink" href="#get">Get the app</a>
 </div></nav>
 
 <header class="hero"><div class="wrap">
-  <span class="eyebrow"><span class="pulse"></span><b>Now in beta</b> · desktop + browser over MCP</span>
-  <h1>Let any agent use your computer.</h1>
-  <p class="sub">Open Use turns your Mac into a tool any AI agent can drive — screen, keyboard, and browser. Flip one switch to let it in. Flip it back and it’s out.</p>
-  <div class="cta"><a class="btn metal" href="#get"> Get Open Use for Mac</a><a class="btn ghost" href="#agents">Connect an agent →</a></div>
+  <span class="label">MCP · macOS · desktop + browser</span>
+  <h1>Your computer,<br/>for <em>any</em> agent.</h1>
+  <p class="sub">Agents see your screen, click, type and browse. Only while the switch is on.</p>
+  <div class="cta">
+    <a class="btn btn-ink" href="#get"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16.4 12.6c0-2.6 2.1-3.8 2.2-3.9-1.2-1.8-3.1-2-3.7-2-1.6-.2-3.1.9-3.9.9-.8 0-2-.9-3.3-.9-1.7 0-3.3 1-4.2 2.5-1.8 3.1-.5 7.7 1.3 10.2.9 1.2 1.9 2.6 3.2 2.6 1.3-.1 1.8-.8 3.3-.8s2 .8 3.3.8c1.4 0 2.3-1.3 3.1-2.5 1-1.4 1.4-2.8 1.4-2.9-.1 0-2.7-1-2.7-4zM13.9 4.9c.7-.8 1.2-2 1-3.1-1 0-2.2.7-2.9 1.5-.6.7-1.2 1.9-1 3 1.1.1 2.2-.6 2.9-1.4z"/></svg>Download for Mac<span class="soon">Soon</span></a>
+    <a class="btn btn-line" href="#connect">Connect an agent</a>
+  </div>
+  <div class="meta">openuse.sh/mcp · off by default</div>
 
-  <div class="stage">
-    <div class="pill"><span class="o"></span><b>Claude Code</b><span class="w">Opening Figma</span><span class="k">⌘⇧⎋ to stop</span></div>
-    <div class="glowedge"></div>
-    <div class="window">
-      <div class="side">
-        <div class="tl"><i></i><i></i><i></i></div>
-        <div class="sl">COMPUTERS</div>
-        <div class="si on">▢ Studio Mac mini <span class="d"></span></div>
-        <div class="si">▭ MacBook Pro <span class="d off"></span></div>
-        <div class="sl">WORKSPACE</div>
-        <div class="si">⚿ Agents</div><div class="si">∿ Activity</div><div class="si">⚙ Settings</div>
+  <div class="demo">
+    <div class="demo-bar">
+      <div class="switch-wrap">
+        <button class="switch" id="sw" role="switch" aria-checked="true" aria-label="Use"></button>
+        <div class="state"><b id="st-b">Use is on</b><span id="st-s">Claude Code is filing an expense</span></div>
       </div>
-      <div class="mainm">
-        <div class="heroc">
-          <svg width="96" height="64" viewBox="0 0 132 96"><defs><linearGradient id="al" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fbfcfd"/><stop offset=".5" stop-color="#dde2e8"/><stop offset="1" stop-color="#b7bfca"/></linearGradient><linearGradient id="sd" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#a9b2be"/><stop offset="1" stop-color="#7d8896"/></linearGradient></defs><ellipse cx="66" cy="84" rx="54" ry="6" fill="rgba(20,30,45,.18)"/><rect x="10" y="44" width="112" height="34" rx="12" fill="url(#sd)"/><rect x="10" y="26" width="112" height="46" rx="12" fill="url(#al)"/><circle cx="110" cy="64" r="2.6" fill="#34d399"/></svg>
-          <div><div class="n">Studio Mac mini</div><div class="m">Mac mini · Connected · openuse.sh</div></div>
-          <span class="sw"><i></i></span>
+      <div class="kbd"><kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>esc</kbd>&nbsp; stops everything</div>
+    </div>
+    <div class="screen on" id="screen">
+      <div class="chrome"><i></i><i></i><i></i><div class="url">expenses.example.com/new</div></div>
+      <div class="caption"><svg viewBox="0 0 24 24" fill="#D97757" aria-hidden="true"><path d="m4.7144 15.9555 4.7174-2.6471.079-.2307-.079-.1275h-.2307l-.7893-.0486-2.6956-.0729-2.3375-.0971-2.2646-.1214-.5707-.1215-.5343-.7042.0546-.3522.4797-.3218.686.0608 1.5179.1032 2.2767.1578 1.6514.0972 2.4468.255h.3886l.0546-.1579-.1336-.0971-.1032-.0972L6.973 9.8356l-2.55-1.6879-1.3356-.9714-.7225-.4918-.3643-.4614-.1578-1.0078.6557-.7225.8803.0607.2246.0607.8925.686 1.9064 1.4754 2.4893 1.8336.3643.3035.1457-.1032.0182-.0728-.164-.2733-1.3539-2.4467-1.445-2.4893-.6435-1.032-.17-.6194c-.0607-.255-.1032-.4674-.1032-.7285L6.287.1335 6.6997 0l.9957.1336.419.3642.6192 1.4147 1.0018 2.2282 1.5543 3.0296.4553.8985.2429.8318.091.255h.1579v-.1457l.1275-1.706.2368-2.0947.2307-2.6957.0789-.7589.3764-.9107.7468-.4918.5828.2793.4797.686-.0668.4433-.2853 1.8517-.5586 2.9021-.3643 1.9429h.2125l.2429-.2429.9835-1.3053 1.6514-2.0643.7286-.8196.85-.9046.5464-.4311h1.0321l.759 1.1293-.34 1.1657-1.0625 1.3478-.8804 1.1414-1.2628 1.7-.7893 1.36.0729.1093.1882-.0183 2.8535-.607 1.5421-.2794 1.8396-.3157.8318.3886.091.3946-.3278.8075-1.967.4857-2.3072.4614-3.4364.8136-.0425.0304.0486.0607 1.5482.1457.6618.0364h1.621l3.0175.2247.7892.522.4736.6376-.079.4857-1.2142.6193-1.6393-.3886-3.825-.9107-1.3113-.3279h-.1822v.1093l1.0929 1.0686 2.0035 1.8092 2.5075 2.3314.1275.5768-.3218.4554-.34-.0486-2.2039-1.6575-.85-.7468-1.9246-1.621h-.1275v.17l.4432.6496 2.3436 3.5214.1214 1.0807-.17.3521-.6071.2125-.6679-.1214-1.3721-1.9246L14.38 17.959l-1.1414-1.9428-.1397.079-.674 7.2552-.3156.3703-.7286.2793-.6071-.4614-.3218-.7468.3218-1.4753.3886-1.9246.3157-1.53.2853-1.9004.17-.6314-.0121-.0425-.1397.0182-1.4328 1.9672-2.1796 2.9446-1.7243 1.8456-.4128.164-.7164-.3704.0667-.6618.4008-.5889 2.386-3.0357 1.4389-1.882.929-1.0868-.0062-.1579h-.0546l-6.3385 4.1164-1.1293.1457-.4857-.4554.0608-.7467.2307-.2429 1.9064-1.3114Z"/></svg><b>Claude Code</b><span class="what" id="cap">Opening the form</span><span class="stop">⌘⇧esc to stop</span></div>
+      <div class="app">
+        <div class="form">
+          <h3>New expense</h3>
+          <p>Receipts from this week</p>
+          <div class="field"><label>Merchant</label><div class="input" id="f1"></div></div>
+          <div class="field"><label>Amount</label><div class="input" id="f2"></div></div>
+          <div class="submit" id="sub">Submit</div>
         </div>
-        <div class="feed">
-          <div class="fr"><span class="ic">◉</span><span><b>Claude Code</b> looked at the screen</span><span class="t">now</span></div>
-          <div class="fr"><span class="ic">⌘</span><span><b>Claude Code</b> pressed cmd+space</span><span class="t">2s</span></div>
-          <div class="fr"><span class="ic">T</span><span><b>Claude Code</b> typed “Figma”</span><span class="t">3s</span></div>
-          <div class="fr"><span class="ic">◎</span><span><b>Cursor</b> opened github.com/new in the browser</span><span class="t">1m</span></div>
+        <div class="list">
+          <div class="label">Submitted</div>
+          <div id="rows">
+            <div class="row"><span class="dot">U</span><span>Uber<span class="sub2">Mon · Travel</span></span><span class="amt">$24.10</span></div>
+            <div class="row"><span class="dot">D</span><span>Delta<span class="sub2">Tue · Flights</span></span><span class="amt">$318.00</span></div>
+          </div>
         </div>
       </div>
+      <div class="cursor" id="cur">
+        <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 2.5l15 9.2-6.6 1.4L9 19.7z" fill="#0b0d12" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>
+        <span class="tag">Claude Code</span>
+      </div>
+      <div class="off-note"><div><b>Use is off</b><span>Agents can't see or touch this Mac.</span></div></div>
     </div>
   </div>
 </div></header>
 
-<section id="how"><div class="wrap">
-  <div class="kicker">How it works</div>
-  <h2>One switch between your agent<br/>and your computer.</h2>
-  <p class="lead">The app keeps an outbound connection to openuse.sh. Agents call one MCP endpoint. Calls only reach a computer while its owner has Use turned on.</p>
-  <div class="grid3">
-    <div class="card"><div class="num">1</div><h3>Install the app</h3><p>It registers your Mac, asks for Accessibility and Screen Recording, and starts with Use off.</p></div>
-    <div class="card"><div class="num">2</div><h3>Give an agent a key</h3><p>Claude Code, Cursor, your own bot — anything that speaks MCP. Choose desktop, browser, or both.</p></div>
-    <div class="card"><div class="num">3</div><h3>Flip Use on</h3><p>Watch it work: a glowing edge, a live caption, every step in Activity. Stop it with ⌘⇧⎋.</p></div>
+<section id="connect"><div class="wrap">
+  <div class="head">
+    <div><span class="label">Connect</span><h2>Any agent that speaks MCP.</h2></div>
   </div>
-</div></section>
-
-<section id="agents" style="padding-top:0"><div class="wrap">
-  <div class="kicker">For agents</div>
-  <h2>A computer is one line away.</h2>
-  <p class="lead">Streamable HTTP MCP with desktop and browser tools. Works from anywhere — your agent doesn’t need to run on the same machine.</p>
-  <div class="code"><div class="bar"><i></i><i></i><i></i></div><pre><span class="c"># Claude Code</span>
-<span class="k">claude</span> mcp add --transport http open-use <span class="s">https://openuse.sh/mcp</span> \
-  --header <span class="s">"Authorization: Bearer ou_••••••••"</span>
-
-<span class="c"># then just ask</span>
-&gt; open Safari, find tomorrow’s weather and add it to my Notes</pre></div>
-  <div class="tools"><span>screenshot</span><span>click</span><span>type_text</span><span>press_keys</span><span>scroll</span><span>drag</span><span>open_app</span><span>list_windows</span><span>browser_open</span><span>browser_snapshot</span><span>browser_click</span><span>browser_type</span><span>browser_tabs</span><span>list_computers</span></div>
-</div></section>
-
-<section id="safety" style="padding-top:0"><div class="wrap split">
-  <div>
-    <div class="kicker">Safety</div>
-    <h2>Yours first.<br/>Theirs only when you say.</h2>
-    <div class="safe">
-      <div><span>⏻</span><p style="margin:0"><b>Off by default</b><span>Nothing reaches your Mac until you turn Use on — for good, or for an hour.</span></p></div>
-      <div><span>⚿</span><p style="margin:0"><b>Keys per agent</b><span>Hashed at rest, scoped to desktop or browser, revocable in one click.</span></p></div>
-      <div><span>◉</span><p style="margin:0"><b>Always visible</b><span>An overlay shows who is acting and what they’re doing. Agents never see it.</span></p></div>
+  <div class="connect">
+    <div class="tabs" role="tablist">
+      <button class="tab" role="tab" aria-selected="true" data-t="claude"><span class="logo"><svg viewBox="0 0 24 24" fill="#D97757"><path d="m4.7144 15.9555 4.7174-2.6471.079-.2307-.079-.1275h-.2307l-.7893-.0486-2.6956-.0729-2.3375-.0971-2.2646-.1214-.5707-.1215-.5343-.7042.0546-.3522.4797-.3218.686.0608 1.5179.1032 2.2767.1578 1.6514.0972 2.4468.255h.3886l.0546-.1579-.1336-.0971-.1032-.0972L6.973 9.8356l-2.55-1.6879-1.3356-.9714-.7225-.4918-.3643-.4614-.1578-1.0078.6557-.7225.8803.0607.2246.0607.8925.686 1.9064 1.4754 2.4893 1.8336.3643.3035.1457-.1032.0182-.0728-.164-.2733-1.3539-2.4467-1.445-2.4893-.6435-1.032-.17-.6194c-.0607-.255-.1032-.4674-.1032-.7285L6.287.1335 6.6997 0l.9957.1336.419.3642.6192 1.4147 1.0018 2.2282 1.5543 3.0296.4553.8985.2429.8318.091.255h.1579v-.1457l.1275-1.706.2368-2.0947.2307-2.6957.0789-.7589.3764-.9107.7468-.4918.5828.2793.4797.686-.0668.4433-.2853 1.8517-.5586 2.9021-.3643 1.9429h.2125l.2429-.2429.9835-1.3053 1.6514-2.0643.7286-.8196.85-.9046.5464-.4311h1.0321l.759 1.1293-.34 1.1657-1.0625 1.3478-.8804 1.1414-1.2628 1.7-.7893 1.36.0729.1093.1882-.0183 2.8535-.607 1.5421-.2794 1.8396-.3157.8318.3886.091.3946-.3278.8075-1.967.4857-2.3072.4614-3.4364.8136-.0425.0304.0486.0607 1.5482.1457.6618.0364h1.621l3.0175.2247.7892.522.4736.6376-.079.4857-1.2142.6193-1.6393-.3886-3.825-.9107-1.3113-.3279h-.1822v.1093l1.0929 1.0686 2.0035 1.8092 2.5075 2.3314.1275.5768-.3218.4554-.34-.0486-2.2039-1.6575-.85-.7468-1.9246-1.621h-.1275v.17l.4432.6496 2.3436 3.5214.1214 1.0807-.17.3521-.6071.2125-.6679-.1214-1.3721-1.9246L14.38 17.959l-1.1414-1.9428-.1397.079-.674 7.2552-.3156.3703-.7286.2793-.6071-.4614-.3218-.7468.3218-1.4753.3886-1.9246.3157-1.53.2853-1.9004.17-.6314-.0121-.0425-.1397.0182-1.4328 1.9672-2.1796 2.9446-1.7243 1.8456-.4128.164-.7164-.3704.0667-.6618.4008-.5889 2.386-3.0357 1.4389-1.882.929-1.0868-.0062-.1579h-.0546l-6.3385 4.1164-1.1293.1457-.4857-.4554.0608-.7467.2307-.2429 1.9064-1.3114Z"/></svg></span>Claude Code</button>
+      <button class="tab" role="tab" aria-selected="false" data-t="cursor"><span class="logo"><svg viewBox="0 0 24 24" fill="#0b0d12"><path d="M11.503.131 1.891 5.678a.84.84 0 0 0-.42.726v11.188c0 .3.162.575.42.724l9.609 5.55a1 1 0 0 0 .998 0l9.61-5.55a.84.84 0 0 0 .42-.724V6.404a.84.84 0 0 0-.42-.726L12.497.131a1.01 1.01 0 0 0-.996 0M2.657 6.338h18.55c.263 0 .43.287.297.515L12.23 22.918c-.062.107-.229.064-.229-.06V12.335a.59.59 0 0 0-.295-.51l-9.11-5.257c-.109-.063-.064-.23.061-.23"/></svg></span>Cursor</button>
+      <button class="tab" role="tab" aria-selected="false" data-t="any"><span class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="#0b0d12" stroke-width="1.8" stroke-linecap="round"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg></span>Any MCP client</button>
+    </div>
+    <div class="panel">
+      <div class="steps">
+        <div class="step"><span class="n">1</span><div><b>Install Open Use on your Mac and flip Use on</b></div></div>
+        <div class="step"><span class="n">2</span><div><b>Create an agent key in the app</b></div></div>
+        <div class="step"><span class="n">3</span><div><b id="t-title">Add it to Claude Code</b><pre id="code"></pre></div></div>
+      </div>
     </div>
   </div>
-  <div class="bigk">⌘ ⇧ ⎋<small>Stops every agent, everywhere, instantly.</small></div>
+</div></section>
+
+<section id="safety"><div class="wrap">
+  <div class="head"><div><span class="label">Safety</span><h2>Yours first. Theirs only when you say.</h2></div></div>
+  <div class="grid3">
+    <div class="card"><div class="keys"><kbd>⌘</kbd><kbd>⇧</kbd><kbd>esc</kbd></div><h3>One key stops it</h3><p>From any app, mid-action.</p></div>
+    <div class="card"><span class="label">Default · off</span><h3>Off until you flip it</h3><p>For good, or for an hour.</p></div>
+    <div class="card"><span class="label">Per agent</span><h3>A key for each agent</h3><p>Desktop, browser, or both. Revoke in a click.</p></div>
+  </div>
+</div></section>
+
+<section id="tools"><div class="wrap">
+  <div class="head"><div><span class="label">19 tools</span><h2>Desktop and browser, one endpoint.</h2></div></div>
+  <div class="tools">
+    <span>screenshot</span><span>click</span><span>type_text</span><span>press_keys</span><span>scroll</span><span>drag</span><span>move_mouse</span><span>open_app</span><span>list_windows</span>
+    <span class="b">browser_open</span><span class="b">browser_snapshot</span><span class="b">browser_click</span><span class="b">browser_type</span><span class="b">browser_press</span><span class="b">browser_scroll</span><span class="b">browser_screenshot</span><span class="b">browser_tabs</span><span class="b">browser_back</span><span>list_computers</span>
+  </div>
 </div></section>
 
 <section class="final" id="get"><div class="wrap">
-  <h2>Your computer, now with an API.</h2>
-  <p class="lead" style="margin:0 auto 32px">The Mac app is in private beta. Built for macOS 13 and later, Apple silicon and Intel.</p>
-  <div class="cta"><a class="btn metal" href="#agents">Connect an agent</a><span class="btn ghost" style="cursor:default">Mac download — coming soon</span></div>
+  <span class="label">Mac app · beta</span>
+  <h2 style="margin-top:14px">Give your agent a computer.</h2>
+  <div class="cta"><a class="btn btn-ink" href="#connect">Connect an agent</a><span class="btn btn-line" style="cursor:default">Download · soon</span></div>
 </div></section>
 
-<footer><div class="wrap"><span>© 2026 Open Use</span><span style="margin-left:auto"><a href="/health">Status</a></span></div></footer>
+<footer><div class="wrap"><span>© 2026 Open Use</span><a href="/health" style="margin-left:auto">Status</a></div></footer>
+
+<script>
+(() => {
+  // Nav border on scroll
+  const nav = document.getElementById('nav');
+  addEventListener('scroll', () => nav.classList.toggle('scrolled', scrollY > 8), { passive: true });
+
+  // Connect tabs
+  const MCP = 'https://openuse.sh/mcp';
+  const snippets = {
+    claude: ['Add it to Claude Code', `claude mcp add --transport http open-use <span class="s">${MCP}</span> \\\n  --header <span class="s">"Authorization: Bearer ou_…"</span>`],
+    cursor: ['Add it to ~/.cursor/mcp.json', `{\n  "mcpServers": {\n    "open-use": {\n      "url": <span class="s">"${MCP}"</span>,\n      "headers": { "Authorization": <span class="s">"Bearer ou_…"</span> }\n    }\n  }\n}`],
+    any: ['Point any MCP client at it', `URL        <span class="s">${MCP}</span>\nTransport  Streamable HTTP\nHeader     Authorization: Bearer ou_…`],
+  };
+  const code = document.getElementById('code'), title = document.getElementById('t-title');
+  const copyBtn = '<button class="copy" aria-label="Copy"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg></button>';
+  function show(t) {
+    document.querySelectorAll('.tab').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.t === t)));
+    title.textContent = snippets[t][0];
+    code.innerHTML = snippets[t][1] + copyBtn;
+  }
+  document.querySelector('.tabs').addEventListener('click', (e) => { const b = e.target.closest('.tab'); if (b) show(b.dataset.t); });
+  code.addEventListener('click', async (e) => {
+    const b = e.target.closest('.copy'); if (!b) return;
+    await navigator.clipboard.writeText(code.innerText.trim());
+    b.innerHTML = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+    setTimeout(() => (b.outerHTML = copyBtn), 1400);
+  });
+  show('claude');
+
+  // Live demo
+  const screen = document.getElementById('screen'), sw = document.getElementById('sw'), cur = document.getElementById('cur');
+  const cap = document.getElementById('cap'), stB = document.getElementById('st-b'), stS = document.getElementById('st-s');
+  const f1 = document.getElementById('f1'), f2 = document.getElementById('f2'), sub = document.getElementById('sub'), rows = document.getElementById('rows');
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let on = true, run = 0;
+  const wait = (ms, id) => new Promise((r, j) => setTimeout(() => (id === run && on ? r() : j()), ms));
+  function moveTo(el, id) {
+    const s = screen.getBoundingClientRect(), r = el.getBoundingClientRect();
+    cur.style.transform = `translate(${r.left - s.left + Math.min(60, r.width * 0.3)}px, ${r.top - s.top + r.height * 0.55}px)`;
+    return wait(reduce ? 50 : 750, id);
+  }
+  async function click(id) { cur.classList.add('click'); await wait(140, id); cur.classList.remove('click'); }
+  async function type(el, text, id) {
+    el.classList.add('focus');
+    for (let i = 1; i <= text.length; i++) { el.innerHTML = text.slice(0, i) + '<span class="caret"></span>'; await wait(reduce ? 0 : 55, id); }
+    el.innerHTML = text; el.classList.remove('focus');
+  }
+  async function loop() {
+    const id = ++run;
+    try {
+      while (true) {
+        f1.textContent = ''; f2.textContent = '';
+        cap.textContent = 'Opening the form'; await wait(700, id);
+        cap.textContent = 'Clicking Merchant'; await moveTo(f1, id); await click(id);
+        cap.textContent = 'Typing'; await type(f1, 'Blue Bottle Coffee', id);
+        cap.textContent = 'Clicking Amount'; await moveTo(f2, id); await click(id);
+        cap.textContent = 'Typing'; await type(f2, '$6.50', id);
+        cap.textContent = 'Submitting'; await moveTo(sub, id); sub.classList.add('press'); await click(id); sub.classList.remove('press');
+        const row = document.createElement('div');
+        row.className = 'row new';
+        row.innerHTML = '<span class="dot">B</span><span>Blue Bottle Coffee<span class="sub2">Today · Meals</span></span><span class="amt">$6.50</span>';
+        rows.prepend(row);
+        cap.textContent = 'Done — 1 expense filed'; await wait(2200, id);
+        row.remove();
+      }
+    } catch {}
+  }
+  function set(v) {
+    on = v;
+    sw.setAttribute('aria-checked', String(v));
+    screen.classList.toggle('on', v); screen.classList.toggle('off', !v);
+    stB.textContent = v ? 'Use is on' : 'Use is off';
+    stS.textContent = v ? 'Claude Code is filing an expense' : 'Agents are locked out';
+    if (v) loop(); else { run++; sub.classList.remove("press"); cur.classList.remove("click"); }
+  }
+  sw.addEventListener('click', () => set(!on));
+  addEventListener('keydown', (e) => { if (e.key === 'Escape' && e.metaKey && e.shiftKey) set(false); });
+  const io = new IntersectionObserver(([e]) => { if (e.isIntersecting && on && run === 0) loop(); }, { threshold: 0.3 });
+  io.observe(screen);
+})();
+</script>
 </body>
 </html>
