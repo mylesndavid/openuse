@@ -48,7 +48,7 @@
   nav .btn { height: 36px; padding: 0 14px; font-size: 12px; }
 
   /* hero */
-  .hero { padding: 88px 0 40px; text-align: center; }
+  .hero { text-align: center; }
   h1 { font: 600 clamp(44px, 7vw, 84px)/1.0 var(--sans); letter-spacing: -0.045em; margin: 20px auto 20px; max-width: 900px; }
   h2, h1 { text-wrap: balance; }
   h1 em { font-style: normal; color: var(--accent); }
@@ -56,8 +56,40 @@
   .cta { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
   .meta { margin-top: 18px; font: 400 12.5px var(--mono); color: var(--muted); letter-spacing: 0.02em; }
 
+  /* motion hero */
+  .hero { position: relative; overflow: hidden; padding: 0; min-height: calc(100svh - 64px); display: grid; place-items: center; }
+  .hero-in { position: relative; z-index: 2; padding: 56px 32px 64px; }
+  .orb { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 1; pointer-events: none; }
+  .orb.front { z-index: 3; }
+  .grain { position: absolute; inset: 0; z-index: 4; pointer-events: none; opacity: 0.35; mix-blend-mode: multiply;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.5 0 0 0 0 0.5 0 0 0 0 0.55 0 0 0 0.09 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"); }
+  .h1 { margin-bottom: 8px; }
+  .h1 .ln { display: block; overflow: hidden; padding-bottom: 0.06em; }
+  .h1 .ln > span { display: inline-block; transform: translateY(105%); animation: rise 0.9s var(--ease) forwards; }
+  .h1 .ln:nth-child(2) > span { animation-delay: 0.08s; }
+  @keyframes rise { to { transform: none; } }
+  .stage { height: 150px; display: grid; place-items: center; }
+  .big { position: relative; width: 168px; height: 92px; border-radius: 999px; border: 0; padding: 0; cursor: pointer; background: #cfd5df;
+    box-shadow: inset 0 2px 6px rgba(11,13,18,.18), inset 0 -1px 0 rgba(255,255,255,.5), 0 1px 0 rgba(255,255,255,.9);
+    transition: background-color .35s var(--ease), transform .15s var(--ease); -webkit-tap-highlight-color: transparent; opacity: 0; animation: pop .7s .25s var(--ease) forwards; }
+  @keyframes pop { from { opacity: 0; transform: scale(.85); } to { opacity: 1; transform: none; } }
+  .big[aria-checked="true"] { background: var(--accent); box-shadow: inset 0 2px 8px rgba(10,20,90,.35), inset 0 -1px 0 rgba(255,255,255,.25), 0 18px 40px -14px rgba(51,85,255,.55); }
+  .big .knob { position: absolute; top: 8px; left: 8px; width: 76px; height: 76px; border-radius: 50%;
+    background: radial-gradient(circle at 35% 30%, #fff 0%, #f4f6fa 55%, #dfe3ea 100%);
+    box-shadow: 0 6px 14px rgba(11,13,18,.22), 0 1px 2px rgba(11,13,18,.2), inset 0 -2px 3px rgba(11,13,18,.06);
+    transition: transform .5s cubic-bezier(.34,1.45,.64,1), width .2s var(--ease); }
+  .big[aria-checked="true"] .knob { transform: translateX(76px); }
+  .big:active .knob { width: 86px; }
+  .big[aria-checked="true"]:active .knob { transform: translateX(66px); }
+  .big:focus-visible { outline: 2px solid var(--accent); outline-offset: 6px; }
+  .big-state { margin: 0 0 22px; min-height: 12px; }
+  .reveal { opacity: 0; transform: translateY(18px); transition: opacity .8s var(--ease), transform .8s var(--ease); }
+  .reveal.in { opacity: 1; transform: none; }
+  .demo-sec { padding-top: 96px; }
+  .demo-sec .demo { margin-top: 0; }
+
   /* demo */
-  .demo { margin: 64px auto 0; max-width: 960px; }
+  .demo { margin: 0 auto; max-width: 960px; }
   .demo-bar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; padding: 0 4px; }
   .switch-wrap { display: flex; align-items: center; gap: 14px; }
   .switch { position: relative; width: 64px; height: 36px; border-radius: 999px; border: 0; padding: 0; cursor: pointer; background: #cfd5df; transition: background-color 0.25s var(--ease); -webkit-tap-highlight-color: transparent; }
@@ -162,7 +194,7 @@
     .wrap { padding: 0 20px; }
     .links { display: none; }
     nav .btn { margin-left: auto; }
-    .hero { padding-top: 56px; }
+    .hero-in { padding: 36px 20px 48px; } .stage { height: 120px; } .big { width: 132px; height: 72px; } .big .knob { width: 58px; height: 58px; top: 7px; left: 7px; } .big[aria-checked="true"] .knob { transform: translateX(60px); } .big[aria-checked="true"]:active .knob { transform: translateX(54px); }
     .app { grid-template-columns: 1fr; }
     .list { display: none; }
     .form { border-right: 0; padding: 88px 22px 26px; }
@@ -175,6 +207,7 @@
     .caption .stop { display: none; }
   }
   @media (prefers-reduced-motion: reduce) {
+    .h1 .ln > span, .big { transform: none; opacity: 1; } .reveal { opacity: 1; transform: none; }
     *, *::before, *::after { transition-duration: 0.01ms !important; animation: none !important; }
   }
 </style>
@@ -189,17 +222,27 @@
   <a class="btn btn-ink" href="#get">Get the app</a>
 </div></nav>
 
-<header class="hero"><div class="wrap">
-  <span class="label">MCP · macOS · desktop + browser</span>
-  <h1>Your computer,<br/>for <em>any</em> agent.</h1>
+<header class="hero" id="hero">
+  <canvas class="orb" id="orb-back" aria-hidden="true"></canvas>
+  <div class="wrap hero-in">
+  <span class="label scr">MCP · macOS · desktop + browser</span>
+  <h1 class="h1"><span class="ln"><span>Your computer,</span></span><span class="ln"><span>for <em>any</em> agent.</span></span></h1>
+  <div class="stage"><button class="big" id="big" role="switch" aria-checked="true" aria-label="Use"><span class="knob"></span></button></div>
+  <div class="big-state label" id="big-state">Use is on</div>
   <p class="sub">Agents see your screen, click, type and browse. Only while the switch is on.</p>
   <div class="cta">
     <a class="btn btn-ink" href="#get"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16.4 12.6c0-2.6 2.1-3.8 2.2-3.9-1.2-1.8-3.1-2-3.7-2-1.6-.2-3.1.9-3.9.9-.8 0-2-.9-3.3-.9-1.7 0-3.3 1-4.2 2.5-1.8 3.1-.5 7.7 1.3 10.2.9 1.2 1.9 2.6 3.2 2.6 1.3-.1 1.8-.8 3.3-.8s2 .8 3.3.8c1.4 0 2.3-1.3 3.1-2.5 1-1.4 1.4-2.8 1.4-2.9-.1 0-2.7-1-2.7-4zM13.9 4.9c.7-.8 1.2-2 1-3.1-1 0-2.2.7-2.9 1.5-.6.7-1.2 1.9-1 3 1.1.1 2.2-.6 2.9-1.4z"/></svg>Download for Mac<span class="soon">Soon</span></a>
     <a class="btn btn-line" href="#connect">Connect an agent</a>
   </div>
   <div class="meta">openuse.sh/mcp · off by default</div>
+  </div>
+  <canvas class="orb front" id="orb-front" aria-hidden="true"></canvas>
+  <div class="grain" aria-hidden="true"></div>
+</header>
 
-  <div class="demo">
+<section class="demo-sec"><div class="wrap">
+  <div class="head reveal"><div><span class="label scr">Live</span><h2>Watch an agent work. Then flip it off.</h2></div></div>
+  <div class="demo reveal">
     <div class="demo-bar">
       <div class="switch-wrap">
         <button class="switch" id="sw" role="switch" aria-checked="true" aria-label="Use"></button>
@@ -233,13 +276,13 @@
       <div class="off-note"><div><b>Use is off</b><span>Agents can't see or touch this Mac.</span></div></div>
     </div>
   </div>
-</div></header>
+</div></section>
 
 <section id="connect"><div class="wrap">
-  <div class="head">
-    <div><span class="label">Connect</span><h2>Any agent that speaks MCP.</h2></div>
+  <div class="head reveal">
+    <div><span class="label scr">Connect</span><h2>Any agent that speaks MCP.</h2></div>
   </div>
-  <div class="connect">
+  <div class="reveal connect">
     <div class="tabs" role="tablist">
       <button class="tab" role="tab" aria-selected="true" data-t="claude"><span class="logo"><svg viewBox="0 0 24 24" fill="#D97757"><path d="m4.7144 15.9555 4.7174-2.6471.079-.2307-.079-.1275h-.2307l-.7893-.0486-2.6956-.0729-2.3375-.0971-2.2646-.1214-.5707-.1215-.5343-.7042.0546-.3522.4797-.3218.686.0608 1.5179.1032 2.2767.1578 1.6514.0972 2.4468.255h.3886l.0546-.1579-.1336-.0971-.1032-.0972L6.973 9.8356l-2.55-1.6879-1.3356-.9714-.7225-.4918-.3643-.4614-.1578-1.0078.6557-.7225.8803.0607.2246.0607.8925.686 1.9064 1.4754 2.4893 1.8336.3643.3035.1457-.1032.0182-.0728-.164-.2733-1.3539-2.4467-1.445-2.4893-.6435-1.032-.17-.6194c-.0607-.255-.1032-.4674-.1032-.7285L6.287.1335 6.6997 0l.9957.1336.419.3642.6192 1.4147 1.0018 2.2282 1.5543 3.0296.4553.8985.2429.8318.091.255h.1579v-.1457l.1275-1.706.2368-2.0947.2307-2.6957.0789-.7589.3764-.9107.7468-.4918.5828.2793.4797.686-.0668.4433-.2853 1.8517-.5586 2.9021-.3643 1.9429h.2125l.2429-.2429.9835-1.3053 1.6514-2.0643.7286-.8196.85-.9046.5464-.4311h1.0321l.759 1.1293-.34 1.1657-1.0625 1.3478-.8804 1.1414-1.2628 1.7-.7893 1.36.0729.1093.1882-.0183 2.8535-.607 1.5421-.2794 1.8396-.3157.8318.3886.091.3946-.3278.8075-1.967.4857-2.3072.4614-3.4364.8136-.0425.0304.0486.0607 1.5482.1457.6618.0364h1.621l3.0175.2247.7892.522.4736.6376-.079.4857-1.2142.6193-1.6393-.3886-3.825-.9107-1.3113-.3279h-.1822v.1093l1.0929 1.0686 2.0035 1.8092 2.5075 2.3314.1275.5768-.3218.4554-.34-.0486-2.2039-1.6575-.85-.7468-1.9246-1.621h-.1275v.17l.4432.6496 2.3436 3.5214.1214 1.0807-.17.3521-.6071.2125-.6679-.1214-1.3721-1.9246L14.38 17.959l-1.1414-1.9428-.1397.079-.674 7.2552-.3156.3703-.7286.2793-.6071-.4614-.3218-.7468.3218-1.4753.3886-1.9246.3157-1.53.2853-1.9004.17-.6314-.0121-.0425-.1397.0182-1.4328 1.9672-2.1796 2.9446-1.7243 1.8456-.4128.164-.7164-.3704.0667-.6618.4008-.5889 2.386-3.0357 1.4389-1.882.929-1.0868-.0062-.1579h-.0546l-6.3385 4.1164-1.1293.1457-.4857-.4554.0608-.7467.2307-.2429 1.9064-1.3114Z"/></svg></span>Claude Code</button>
       <button class="tab" role="tab" aria-selected="false" data-t="cursor"><span class="logo"><svg viewBox="0 0 24 24" fill="#0b0d12"><path d="M11.503.131 1.891 5.678a.84.84 0 0 0-.42.726v11.188c0 .3.162.575.42.724l9.609 5.55a1 1 0 0 0 .998 0l9.61-5.55a.84.84 0 0 0 .42-.724V6.404a.84.84 0 0 0-.42-.726L12.497.131a1.01 1.01 0 0 0-.996 0M2.657 6.338h18.55c.263 0 .43.287.297.515L12.23 22.918c-.062.107-.229.064-.229-.06V12.335a.59.59 0 0 0-.295-.51l-9.11-5.257c-.109-.063-.064-.23.061-.23"/></svg></span>Cursor</button>
@@ -256,8 +299,8 @@
 </div></section>
 
 <section id="safety"><div class="wrap">
-  <div class="head"><div><span class="label">Safety</span><h2>Yours first. Theirs only when you say.</h2></div></div>
-  <div class="grid3">
+  <div class="head reveal"><div><span class="label scr">Safety</span><h2>Yours first. Theirs only when you say.</h2></div></div>
+  <div class="reveal grid3">
     <div class="card"><div class="keys"><kbd>⌘</kbd><kbd>⇧</kbd><kbd>esc</kbd></div><h3>One key stops it</h3><p>From any app, mid-action.</p></div>
     <div class="card"><span class="label">Default · off</span><h3>Off until you flip it</h3><p>For good, or for an hour.</p></div>
     <div class="card"><span class="label">Per agent</span><h3>A key for each agent</h3><p>Desktop, browser, or both. Revoke in a click.</p></div>
@@ -265,8 +308,8 @@
 </div></section>
 
 <section id="tools"><div class="wrap">
-  <div class="head"><div><span class="label">19 tools</span><h2>Desktop and browser, one endpoint.</h2></div></div>
-  <div class="tools">
+  <div class="head reveal"><div><span class="label scr">19 tools</span><h2>Desktop and browser, one endpoint.</h2></div></div>
+  <div class="reveal tools">
     <span>screenshot</span><span>click</span><span>type_text</span><span>press_keys</span><span>scroll</span><span>drag</span><span>move_mouse</span><span>open_app</span><span>list_windows</span>
     <span class="b">browser_open</span><span class="b">browser_snapshot</span><span class="b">browser_click</span><span class="b">browser_type</span><span class="b">browser_press</span><span class="b">browser_scroll</span><span class="b">browser_screenshot</span><span class="b">browser_tabs</span><span class="b">browser_back</span><span>list_computers</span>
   </div>
@@ -347,8 +390,13 @@
       }
     } catch {}
   }
+  const big = document.getElementById('big'), bigState = document.getElementById('big-state');
   function set(v) {
     on = v;
+    big.setAttribute('aria-checked', String(v));
+    bigState.textContent = v ? 'Use is on' : 'Use is off · agents locked out';
+    scramble(bigState);
+    window.__orbit && window.__orbit(v);
     sw.setAttribute('aria-checked', String(v));
     screen.classList.toggle('on', v); screen.classList.toggle('off', !v);
     stB.textContent = v ? 'Use is on' : 'Use is off';
@@ -356,10 +404,134 @@
     if (v) loop(); else { run++; sub.classList.remove("press"); cur.classList.remove("click"); }
   }
   sw.addEventListener('click', () => set(!on));
+  big.addEventListener('click', () => set(!on));
   addEventListener('keydown', (e) => { if (e.key === 'Escape' && e.metaKey && e.shiftKey) set(false); });
   const io = new IntersectionObserver(([e]) => { if (e.isIntersecting && on && run === 0) loop(); }, { threshold: 0.3 });
   io.observe(screen);
 })();
+
+// ---- text scramble (mono labels, nav, buttons)
+const GLYPHS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789#%/<>';
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+function scramble(el) {
+  if (reduceMotion) return;
+  const nodes = [...el.childNodes].filter((n) => n.nodeType === 3 && n.textContent.trim());
+  nodes.forEach((n) => {
+    const final = n.__final || (n.__final = n.textContent);
+    if (n.__raf) cancelAnimationFrame(n.__raf);
+    const start = performance.now(), dur = 380 + final.length * 14;
+    const tick = (t) => {
+      const p = Math.min(1, (t - start) / dur), done = Math.floor(p * final.length);
+      n.textContent = final.split('').map((c, i) => (i < done || c === ' ' || c === '·' ? c : GLYPHS[(Math.random() * GLYPHS.length) | 0])).join('');
+      if (p < 1) n.__raf = requestAnimationFrame(tick); else { n.textContent = final; n.__raf = 0; }
+    };
+    n.__raf = requestAnimationFrame(tick);
+  });
+}
+document.querySelectorAll('.links a, .btn, .scr').forEach((el) => el.addEventListener('mouseenter', () => scramble(el)));
+
+// ---- reveal on scroll
+const rio = new IntersectionObserver((es) => es.forEach((e) => {
+  if (!e.isIntersecting) return;
+  e.target.classList.add('in'); e.target.querySelectorAll('.scr').forEach(scramble); rio.unobserve(e.target);
+}), { threshold: 0.15, rootMargin: '0px 0px -8% 0px' });
+document.querySelectorAll('.reveal').forEach((el, i) => { el.style.transitionDelay = (el.classList.contains('head') ? 0 : 90) + 'ms'; rio.observe(el); });
+setTimeout(() => scramble(document.querySelector('.hero .label')), 150);
+
+// ---- orbit: agent cursors circling the switch in 3D
+(() => {
+  const hero = document.getElementById('hero'), stage = document.querySelector('.stage');
+  const back = document.getElementById('orb-back'), front = document.getElementById('orb-front');
+  const bx = back.getContext('2d'), fx = front.getContext('2d');
+  const ACC = [51, 85, 255], INK = [11, 13, 18], GREY = [154, 161, 173];
+  const NAMES = ['Claude Code', 'Cursor', 'Codex', 'Gemini CLI', 'Windsurf', 'Copilot'];
+  // ring orientations: [tiltX, tiltY]
+  const RINGS = [[1.18, 0.2], [1.02, -1.0], [1.3, 1.25], [0.92, 2.3]].map(([a, b], i) => ({ a, b, r: [1, 0.86, 1.08, 0.72][i] }));
+  const cursors = [];
+  RINGS.forEach((ring, ri) => { const n = [3, 2, 3, 2][ri]; for (let k = 0; k < n; k++) cursors.push({ ring, t: (k / n) * Math.PI * 2 + ri, v: (0.32 + Math.random() * 0.18) * (ri % 2 ? -1 : 1), name: null }); });
+  [0, 3, 5, 7].forEach((i, j) => cursors[i] && (cursors[i].name = NAMES[j]));
+  let W = 0, H = 0, dpr = 1, cx = 0, cy = 0, R = 0, energy = 1, target = 1, yaw = 0, pitch = 0, tYaw = 0, tPitch = 0, spin = 0, visible = true, last = performance.now();
+  function size() {
+    dpr = Math.min(2, devicePixelRatio || 1); const r = hero.getBoundingClientRect(); W = r.width; H = r.height;
+    [back, front].forEach((c) => { c.width = W * dpr; c.height = H * dpr; });
+    const s = stage.getBoundingClientRect(); cx = s.left - r.left + s.width / 2; cy = s.top - r.top + s.height / 2;
+    R = Math.min(W * (W < 600 ? 0.46 : 0.36), H * 0.44, 460);
+  }
+  function rot(x, y, z, ax, ay) { // rotate around X then Y
+    let c = Math.cos(ax), s = Math.sin(ax); [y, z] = [y * c - z * s, y * s + z * c];
+    c = Math.cos(ay); s = Math.sin(ay); [x, z] = [x * c + z * s, -x * s + z * c]; return [x, y, z];
+  }
+  function point(ring, t, rad) {
+    let p = rot(Math.cos(t) * rad * ring.r, Math.sin(t) * rad * ring.r, 0, ring.a, ring.b);
+    p = rot(p[0], p[1], p[2], pitch, spin + yaw);
+    const f = 900, k = f / (f + p[2]); return [cx + p[0] * k, cy + p[1] * k * 0.92, p[2], k];
+  }
+  const mix = (a, b, t) => a.map((v, i) => Math.round(v + (b[i] - v) * t));
+  function cursorShape(ctx, x, y, k, alpha, col) {
+    ctx.save(); ctx.translate(x, y); ctx.scale(k, k); ctx.globalAlpha = alpha;
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(14, 8.5); ctx.lineTo(7.6, 10); ctx.lineTo(4.4, 16.4); ctx.closePath();
+    ctx.fillStyle = `rgb(${col})`; ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.6; ctx.lineJoin = 'round'; ctx.stroke(); ctx.fill(); ctx.restore();
+  }
+  function tag(ctx, x, y, k, alpha, text) {
+    ctx.save(); ctx.globalAlpha = alpha; ctx.font = `500 ${Math.round(12 * k)}px Geist, system-ui, sans-serif`;
+    const w = ctx.measureText(text).width + 14 * k, h = 20 * k, X = x + 14 * k, Y = y + 16 * k; if (X + w > W - 8) { ctx.restore(); return; }
+    ctx.fillStyle = `rgb(${mix(GREY, ACC, energy)})`; ctx.beginPath(); ctx.roundRect(X, Y, w, h, 6 * k); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.fillText(text, X + 7 * k, Y + 14 * k); ctx.restore();
+  }
+  function frame(now) {
+    const dt = Math.min(0.05, (now - last) / 1000); last = now;
+    energy += (target - energy) * Math.min(1, dt * 3.2);
+    yaw += (tYaw - yaw) * Math.min(1, dt * 2.5); pitch += (tPitch - pitch) * Math.min(1, dt * 2.5);
+    spin += dt * 0.07 * (0.25 + energy * 0.75);
+    const rad = R * (1 + (1 - energy) * 0.42);
+    [bx, fx].forEach((c) => { c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, W, H); c.lineCap = 'butt'; });
+    // wires
+    const SEG = 120;
+    RINGS.forEach((ring) => {
+      let prev = point(ring, 0, rad);
+      for (let i = 1; i <= SEG; i++) {
+        const p = point(ring, (i / SEG) * Math.PI * 2, rad), ctx = p[2] < 0 ? fx : bx;
+        ctx.strokeStyle = `rgba(11,13,18,${0.07 + 0.06 * (1 - (p[2] + rad) / (2 * rad))})`; ctx.lineWidth = 1.1 * p[3];
+        ctx.beginPath(); ctx.moveTo(prev[0], prev[1]); ctx.lineTo(p[0], p[1]); ctx.stroke(); prev = p;
+      }
+    });
+    // pulses from the switch
+    for (let i = pulses.length - 1; i >= 0; i--) {
+      const p = pulses[i]; p.t += dt / 1.1; if (p.t >= 1) { pulses.splice(i, 1); continue; }
+      const e = 1 - Math.pow(1 - p.t, 3);
+      [[1, 0], [0.7, 0.12]].forEach(([m, d]) => {
+        const tt = Math.max(0, e - d); if (!tt) return;
+        bx.strokeStyle = p.on ? `rgba(51,85,255,${(1 - p.t) * 0.5 * m})` : `rgba(11,13,18,${(1 - p.t) * 0.25 * m})`;
+        bx.lineWidth = 2 * (1 - p.t) + 0.5; bx.beginPath(); bx.ellipse(cx, cy, 90 + tt * R * 1.6, (90 + tt * R * 1.6) * 0.55, 0, 0, Math.PI * 2); bx.stroke();
+      });
+    }
+    // cursors + trails
+    const trailCol = mix(GREY, ACC, energy), headCol = mix(GREY, INK, energy);
+    cursors.forEach((c) => {
+      c.t += c.v * dt * (0.12 + energy * 0.88);
+      const L = 1.1 * (0.35 + energy * 0.65), N = 34, dir = Math.sign(c.v);
+      let prev = point(c.ring, c.t - dir * L, rad);
+      for (let i = 1; i <= N; i++) {
+        const q = i / N, p = point(c.ring, c.t - dir * L * (1 - q), rad), ctx = p[2] < 0 ? fx : bx;
+        ctx.strokeStyle = `rgba(${trailCol},${q * q * (0.35 + 0.55 * energy)})`; ctx.lineWidth = (1 + q * 2.6) * p[3];
+        ctx.beginPath(); ctx.moveTo(prev[0], prev[1]); ctx.lineTo(p[0], p[1]); ctx.stroke(); prev = p;
+      }
+      const h = point(c.ring, c.t, rad), ctx = h[2] < 0 ? fx : bx, depthA = 0.45 + 0.55 * Math.min(1, Math.max(0, (rad - h[2]) / (2 * rad)));
+      cursorShape(ctx, h[0], h[1], h[3] * 1.15, depthA * (0.5 + 0.5 * energy), headCol);
+      if (c.name && h[2] < rad * 0.2) tag(ctx, h[0], h[1], h[3], depthA * (0.25 + 0.75 * energy), c.name);
+    });
+    if (visible && !reduceMotion) requestAnimationFrame(frame);
+  }
+  size(); addEventListener('resize', size);
+  hero.addEventListener('pointermove', (e) => { const r = hero.getBoundingClientRect(); tYaw = ((e.clientX - r.left) / r.width - 0.5) * 0.6; tPitch = ((e.clientY - r.top) / r.height - 0.5) * -0.4; });
+  hero.addEventListener('pointerleave', () => { tYaw = 0; tPitch = 0; });
+  new IntersectionObserver(([e]) => { const was = visible; visible = e.isIntersecting; if (visible && !was && !reduceMotion) { last = performance.now(); requestAnimationFrame(frame); } }).observe(hero);
+  const pulses = [];
+  window.__orbit = (v) => { target = v ? 1 : 0; pulses.push({ t: 0, on: v }); if (visible && !reduceMotion) {}  if (reduceMotion) frame(performance.now()); };
+  if (document.fonts) document.fonts.ready.then(size);
+  requestAnimationFrame(frame);
+})();
+
 </script>
 </body>
 </html>
