@@ -45,15 +45,10 @@ window.I = (() => {
   const icon = (name, size) => s(paths[name] || paths.app, size);
 
   const mark = (size = 26) => `<svg class="mark" width="${size}" height="${size}" viewBox="0 0 64 64">
-    <defs>
-      <linearGradient id="mk-a" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset=".55" stop-color="#cfd6df"/><stop offset="1" stop-color="#8e99a8"/></linearGradient>
-      <linearGradient id="mk-b" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2a2d33"/><stop offset="1" stop-color="#0e0f12"/></linearGradient>
-      <radialGradient id="mk-c" cx=".38" cy=".32" r=".7"><stop offset="0" stop-color="#fff"/><stop offset=".4" stop-color="#dfe5ee"/><stop offset="1" stop-color="#7f8b9c"/></radialGradient>
-    </defs>
-    <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#mk-b)"/>
-    <rect x="2.5" y="2.5" width="59" height="59" rx="15.5" fill="none" stroke="rgba(255,255,255,.18)"/>
-    <circle cx="32" cy="32" r="17" fill="none" stroke="url(#mk-a)" stroke-width="6"/>
-    <circle cx="32" cy="32" r="6.5" fill="url(#mk-c)"/>
+    <rect x="1" y="1" width="62" height="62" rx="16" fill="#0b0d12"/>
+    <rect x="1.5" y="1.5" width="61" height="61" rx="15.5" fill="none" stroke="rgba(255,255,255,.14)"/>
+    <rect x="12" y="21" width="40" height="22" rx="11" fill="#3d5cff"/>
+    <circle cx="41" cy="32" r="8" fill="#fff"/>
   </svg>`;
 
   // Device artwork, brushed aluminium.

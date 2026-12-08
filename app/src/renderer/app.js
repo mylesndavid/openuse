@@ -41,6 +41,40 @@ async function copy(text, what = 'Copied') {
   toast(what);
 }
 
+// ---------------- Agents (real icons) ----------------
+// [id, name, file, tile bg, padding, snippet tab]
+const AGENTS = [
+  ['claude', 'Claude Code', 'claude.png', '#d97757', 0, 'claude'], ['chatgpt', 'ChatGPT', 'chatgpt.svg', '#000', 0.16, 'any'], ['codex', 'Codex', 'codex.svg', '#fff', 0.14, 'any'],
+  ['devin', 'Devin', 'devin.png', '#000', 0, 'any'], ['capy', 'Capy', null, '#000', 0, 'any'], ['cursor', 'Cursor', 'cursor.svg', '#f4f4f0', 0, 'cursor'],
+  ['gemini', 'Gemini', null, '#fff', 0, 'any'], ['copilot', 'GitHub Copilot', null, '#000', 0, 'cursor'], ['windsurf', 'Windsurf', null, '#0b100f', 0, 'cursor'],
+  ['cline', 'Cline', 'cline.svg', '#fff', 0.14, 'cursor'], ['amp', 'Amp', 'amp.svg', '#0f1a14', 0, 'claude'], ['factory', 'Droid', 'factory.svg', '#000', 0, 'any'],
+  ['manus', 'Manus', 'manus.png', '#fff', 0, 'any'], ['perplexity', 'Comet', 'perplexity.svg', '#000', 0, 'any'], ['replit', 'Replit', 'replit.png', '#fff', 0.1, 'any'],
+  ['lovable', 'Lovable', 'lovable.png', '#fff', 0, 'any'], ['bolt', 'Bolt', 'bolt.svg', '#000', 0, 'any'], ['v0', 'v0', 'v0.png', '#000', 0, 'any'],
+  ['kiro', 'Kiro', 'kiro.svg', '#7c3aed', 0, 'cursor'], ['augment', 'Augment', 'augment.svg', '#000', 0.12, 'cursor'], ['kilo', 'Kilo Code', 'kilo.png', '#000', 0, 'cursor'],
+  ['zed', 'Zed', 'zed.png', '#fff', 0.14, 'cursor'], ['warp', 'Warp', 'warp.png', '#000', 0, 'any'], ['opencode', 'opencode', 'opencode.png', '#000', 0, 'any'],
+  ['openhands', 'OpenHands', 'openhands.svg', '#000', 0, 'any'], ['jules', 'Jules', 'jules.svg', '#fff', 0.1, 'any'], ['grok', 'Grok', 'grok.png', '#000', 0, 'any'],
+  ['trae', 'Trae', 'trae.png', '#000', 0, 'cursor'], ['deepseek', 'DeepSeek', 'deepseek.png', '#fff', 0.1, 'any'], ['genspark', 'Genspark', 'genspark.png', '#000', 0, 'any'],
+  ['lindy', 'Lindy', 'lindy.png', '#fdf6ec', 0, 'any'], ['n8n', 'n8n', 'n8n.png', '#fff', 0, 'any'],
+];
+const agentById = (id) => AGENTS.find((a) => a[0] === id);
+const agentFor = (name) => {
+  const n = String(name || '').toLowerCase();
+  return AGENTS.find((a) => n.includes(a[1].toLowerCase())) || AGENTS.find((a) => n.includes(a[0])) || (/claude/.test(n) ? agentById('claude') : /copilot/.test(n) ? agentById('copilot') : null);
+};
+function aico(a, size = 40) {
+  const r = Math.round(size * 0.26);
+  const box = (bg, inner, pad = 0) => `<span class="aico" style="width:${size}px;height:${size}px;border-radius:${r}px;background:${bg};padding:${Math.round(size * pad)}px">${inner}</span>`;
+  if (!a) return `<span class="aico" style="width:${size}px;height:${size}px;border-radius:${r}px;background:#1d2029;display:grid;place-items:center;color:#9aa0ad">${icon('bolt', Math.round(size * 0.5))}</span>`;
+  const [id, , file, bg, pad] = a;
+  const sv = (d, color) => `<svg width="100%" height="100%" viewBox="0 0 24 24"><path d="${d}" fill="${color}"/></svg>`;
+  if (id === 'capy') return box('#000', window.BRAND.capy.replace('<svg', '<svg width="100%" height="100%"'), 0.15);
+  if (id === 'gemini') return box('#fff', sv(window.BRAND.paths.gemini, '#4285f4'), 0.18);
+  if (id === 'copilot') return box('#000', sv(window.BRAND.paths.copilot, '#fff'), 0.18);
+  if (id === 'windsurf') return box('#0b100f', sv(window.BRAND.paths.windsurf, '#fff'), 0.18);
+  return box(bg, `<img src="agents/${file}" alt="" />`, pad);
+}
+const miniSwitch = (on) => `<span class="mini-sw ${on ? 'on' : ''}"></span>`;
+
 // ---------------- Derived ----------------
 const me = () => S && S.device;
 const computers = () => {
@@ -104,9 +138,9 @@ function sidebar() {
     <button class="nav-item ${ui.view === 'settings' ? 'active' : ''}" data-act="view" data-view="settings"><span class="ic">${icon('settings')}</span>Settings</button>
 
     <div class="side-foot">
-      <div class="status-card">
-        <div class="row"><span class="dot ${S.enabled ? 'on' : 'idle'}" style="margin:0"></span>${S.enabled ? 'Use is on' : 'Use is off'}<span class="muted" style="margin-left:auto;font-weight:450">${onCount}/${comps.length}</span></div>
-        <div class="hint">${S.enabled ? `Press <kbd>⌘⇧⎋</kbd> anywhere to stop.` : 'Agents can’t control this Mac.'}</div>
+      <div class="status-card ${S.enabled ? 'on' : ''}" data-act="master">
+        <div class="row">${miniSwitch(S.enabled)}${S.enabled ? 'Use is on' : 'Use is off'}<span class="muted mono" style="margin-left:auto;font-weight:450;font-size:11px">${onCount}/${comps.length}</span></div>
+        <div class="hint">${S.enabled ? `Agents can use this Mac · <kbd>⌘⇧esc</kbd>` : 'Flip it on to let agents in.'}</div>
       </div>
     </div>
   </aside>`;
@@ -159,7 +193,7 @@ function liveCard(c) {
       ${shot ? `<img src="${shot.dataUrl}" alt="" />` : ui.testShot && c.self ? `<img src="${ui.testShot}" alt="" />` : `<div class="empty">${c.self ? 'When an agent looks at your screen,<br/>you’ll see what it saw here.' : 'Live view is available on that computer.'}</div>`}
     </div>
     <div class="live-side">
-      <div class="muted" style="font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase">Live</div>
+      <div class="eyebrow">${running ? '<span class="dot on" style="margin:0"></span>' : ''}Live</div>
       <div class="big">${running ? `${esc(running.agent)} is working` : lastAgent ? `Last: ${esc(lastAgent.agent)}` : 'No agent yet'}</div>
       <div class="muted" style="font-size:12.5px">${running ? esc(toolMeta(running.tool, running.args).text) : lastAgent ? `${ago(lastAgent.at)} · ${esc(toolMeta(lastAgent.tool, lastAgent.args).text)}` : c.use_on ? 'Waiting for an agent to connect.' : 'Turn Use on, then connect an agent.'}</div>
       <div class="feed">
@@ -188,6 +222,20 @@ function durationMenu() {
   return `<div class="menu" data-stop>${opts.map(([m, l]) => `<button class="mi" data-act="enable-for" data-min="${m ?? ''}">${icon(m ? 'clock' : 'power', 14)} ${l}</button>`).join('')}</div>`;
 }
 
+function heroAgents() {
+  const keys = S.tokens.slice(0, 5);
+  if (!keys.length) return `<button class="btn sm" data-act="view" data-view="agents">${icon('plus', 13)} Connect an agent</button>`;
+  return `<button class="btn sm ghost" data-act="view" data-view="agents" style="gap:10px"><span class="stack">${keys.map((t) => aico(agentFor(t.name), 24)).join('')}</span>${S.tokens.length} connected</button>`;
+}
+
+function agentWall(limit) {
+  const list = limit ? AGENTS.slice(0, limit) : AGENTS;
+  const have = new Set(S.tokens.map((t) => (agentFor(t.name) || [])[0]));
+  return `<div class="wall">${list
+    .map((a, i) => `<button class="agent" data-act="connect-agent" data-id="${a[0]}" style="animation-delay:${i * 18}ms">${have.has(a[0]) ? '<span class="live-dot"></span>' : ''}${aico(a, 40)}${esc(a[1])}</button>`)
+    .join('')}${limit ? `<button class="agent more" data-act="view" data-view="agents" style="animation-delay:${list.length * 18}ms"><span class="plus">${icon('plus', 18)}</span>${AGENTS.length - limit}+ more</button>` : `<button class="agent more" data-act="connect-agent" data-id="" style="animation-delay:${list.length * 18}ms"><span class="plus">${icon('plus', 18)}</span>Any MCP agent</button>`}</div>`;
+}
+
 function computerView() {
   const c = current();
   const self = c.self;
@@ -201,7 +249,7 @@ function computerView() {
   return `${topbar(`<span>Computers</span>${icon('chevronRight', 12)}<b>${esc(c.name)}</b>`)}
   <div class="page">
     <div class="hero ${c.use_on ? 'is-live' : ''}">
-      <div class="device-art">${device(c.model, c.use_on, 'hero')}</div>
+      <div class="beam"></div><div class="floor"></div>
       <div class="hero-meta">
         <div class="hero-name">${
           ui.editingName && self
@@ -210,23 +258,31 @@ function computerView() {
         }</div>
         <div class="hero-sub"><span>${esc(c.model || 'Mac')}${c.self ? ' · This Mac' : ''}</span>${conn}</div>
       </div>
-      <div class="hero-state">
-        <span class="state-label ${c.use_on ? 'on' : ''}">${c.use_on ? 'Use is on' : 'Use is off'}</span>
+      <div class="hero-right">${heroAgents()}</div>
+      <div class="hero-center">
         ${
           self
-            ? `<button class="switch ${S.enabled ? 'on' : ''}" data-act="master" aria-label="Use"><span class="knob"></span></button>
-               <div class="dd">${S.enabled ? `<span class="until">${until || 'Until you turn it off'}</span>` : `<button class="dd-btn" data-act="menu" data-menu="duration" data-stop>Turn on for…${icon('chevron', 12)}</button>${ui.menu === 'duration' ? durationMenu() : ''}`}</div>`
-            : c.use_on
-            ? `<button class="btn danger" data-act="remote-off" data-id="${esc(c.id)}">${icon('power', 14)} Turn off</button><span class="until">Turn on from that computer</span>`
-            : `<span class="until">Turn on from that computer</span>`
+            ? `<button class="switch ${S.enabled ? 'on' : ''}" data-act="master" aria-label="Use"><span class="knob"></span></button>`
+            : `<button class="switch ${c.use_on ? 'on' : ''}" ${c.use_on ? `data-act="remote-off" data-id="${esc(c.id)}"` : 'disabled'} aria-label="Use"><span class="knob"></span></button>`
         }
+        <div class="state-big">${c.use_on ? 'On' : 'Off'}</div>
+        <div class="state-sub">${c.use_on ? (self ? 'Any agent with a key can use this Mac.' : 'Agents can use that computer. Click to turn it off.') : self ? 'Flip it on and every agent you’ve connected can use this Mac.' : 'Turn it on from that computer.'}</div>
       </div>
+      <div class="hero-foot">${
+        self
+          ? S.enabled
+            ? `<span class="until">${until || 'On until you turn it off'}</span><span class="until">·</span><span class="until"><kbd>⌘⇧esc</kbd> turns it off</span>`
+            : `<div class="dd"><button class="dd-btn" data-act="menu" data-menu="duration" data-stop>${icon('clock', 13)} Turn on for…${icon('chevron', 12)}</button>${ui.menu === 'duration' ? durationMenu() : ''}</div>`
+          : ''
+      }</div>
     </div>
 
     ${self && S.server.relayError ? `<div class="banner err" style="margin-top:16px"><span class="ic">${icon('alert')}</span><div><b>Built-in server didn’t start.</b> ${esc(S.server.relayError)} Change the port or use your own server in Settings.</div></div>` : ''}
 
     <h2>Live view</h2>
     ${liveCard(c)}
+
+    ${self ? `<h2>Connect any agent <span class="aside">${esc(mcpUrl())}</span></h2>${agentWall(11)}` : ''}
 
     <h2>Control</h2>
     <div class="grid2">
@@ -278,9 +334,12 @@ function agentsView() {
   return `${topbar('<b>Agents</b>')}
   <div class="page">
     <div style="display:flex;align-items:flex-end;gap:16px">
-      <div style="flex:1"><h1>Agents</h1><p class="lede" style="margin-bottom:0">Give an agent a key. It can use any computer where Use is on — and stops the moment you turn it off.</p></div>
+      <div style="flex:1"><h1>Every agent can now <em>use</em> your computer.</h1><p class="lede" style="margin-bottom:0">Pick one, get a key, paste it in. It works from wherever the agent runs: cloud, terminal, IDE, phone.</p></div>
       <button class="btn primary" data-act="new-key">${icon('plus', 14)} New agent key</button>
     </div>
+
+    <h2>Connect <span class="aside">${AGENTS.length} agents and anything that speaks MCP</span></h2>
+    ${agentWall()}
 
     <h2>Keys <span class="aside">${tokens.length} active</span></h2>
     <div class="card">
@@ -289,7 +348,7 @@ function agentsView() {
           ? tokens
               .map(
                 (t) => `<div class="key-row">
-          <div><div class="n">${icon('key', 14)} ${esc(t.name)}</div><code>${esc(t.prefix)}••••••••</code></div>
+          <div class="n">${aico(agentFor(t.name), 32)}<div><div>${esc(t.name)}</div><code>${esc(t.prefix)}••••••••</code></div></div>
           <div style="display:flex;gap:5px">${t.scopes.map((s) => `<span class="scope">${icon(s === 'desktop' ? 'computer' : 'globe', 11)} ${s === 'desktop' ? 'Desktop' : 'Browser'}</span>`).join('')}</div>
           <div class="when">${t.lastUsedAt ? `Used ${ago(t.lastUsedAt)}` : 'Not used yet'}<div style="color:var(--faint)">${t.calls || 0} actions</div></div>
           <button class="btn sm ghost" data-act="revoke" data-id="${esc(t.id)}" data-name="${esc(t.name)}">Revoke</button>
@@ -300,7 +359,7 @@ function agentsView() {
       }
     </div>
 
-    <h2>Connect <span class="aside">${esc(mcpUrl())}</span></h2>
+    <h2>Setup <span class="aside">${esc(mcpUrl())}</span></h2>
     ${snippet()}
   </div>`;
 }
@@ -386,7 +445,7 @@ function newKeyModal() {
   const m = ui.modal;
   if (m.step === 'done') {
     return `<div class="scrim" data-act="close-modal"><div class="modal" data-stop>
-      <div class="modal-h"><div class="t">${esc(m.name)} is ready</div><div class="d">Copy the key now — you won’t see it again.</div></div>
+      <div class="modal-h">${aico(agentFor(m.name), 44)}<div><div class="t">${esc(m.name)} is ready</div><div class="d">Copy the key now. You won’t see it again.</div></div></div>
       <div class="modal-b">
         <div class="secret">${icon('key', 16)}<code>${esc(m.secret)}</code><button class="btn sm" data-act="copy" data-text="${esc(m.secret)}">${icon('copy', 13)} Copy</button></div>
         <div style="padding:10px 10px 0">${snippet(m.secret)}</div>
@@ -398,7 +457,7 @@ function newKeyModal() {
       <div class="tile" style="width:30px;height:30px;border-radius:8px;display:grid;place-items:center;background:var(--hover)">${icon(ic, 15)}</div>
       <div><div class="t">${t}</div><div class="d">${d}</div></div><span class="box">${m.scopes.includes(key) ? icon('check', 11) : ''}</span></button>`;
   return `<div class="scrim" data-act="close-modal"><div class="modal" data-stop>
-    <div class="modal-h"><div class="t">New agent key</div><div class="d">Name it after the agent so you’ll recognize it in Activity.</div></div>
+    <div class="modal-h">${aico(agentFor(m.name), 44)}<div><div class="t">${m.name ? `Connect ${esc(m.name)}` : 'New agent key'}</div><div class="d">Name it after the agent so you’ll recognize it in Activity.</div></div></div>
     <div class="modal-b">
       <div class="field"><label>Name</label><input class="input" id="key-name" placeholder="Claude Code" value="${esc(m.name)}" autofocus /></div>
       <div class="field" style="padding-bottom:4px"><label>Can use</label></div>
@@ -448,8 +507,10 @@ window.__go = (v) => {
   go(v);
 };
 
-function openNewKey() {
-  ui.modal = { kind: 'new-key', step: 'form', name: '', scopes: ['desktop', 'browser'] };
+function openNewKey(name = '') {
+  const a = agentFor(name);
+  if (a) ui.tab = a[5];
+  ui.modal = { kind: 'new-key', step: 'form', name, scopes: ['desktop', 'browser'] };
   render.force = true;
   render();
 }
@@ -474,7 +535,7 @@ root.addEventListener('click', async (e) => {
         S.enabled = on;
         render();
         await window.ou.setEnabled(on);
-        return toast(on ? 'Use is on — agents with a key can control this Mac' : 'Use is off', on ? 'bolt' : 'power');
+        return toast(on ? 'Use is on' : 'Use is off', on ? 'bolt' : 'power');
       }
       case 'menu': ui.menu = ui.menu === el.dataset.menu ? null : el.dataset.menu; return render();
       case 'enable-for': {
@@ -499,6 +560,7 @@ root.addEventListener('click', async (e) => {
         return render();
       }
       case 'new-key': return openNewKey();
+      case 'connect-agent': { const a = agentById(el.dataset.id); return openNewKey(a ? a[1] : ''); }
       case 'scope': {
         const k = el.dataset.key;
         const m = ui.modal;

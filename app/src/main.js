@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, ipcMain, screen, Tray, Menu, nativeImage, globalShortcut, shell, clipboard, Notification, systemPreferences } = require('electron');
+const { app, BrowserWindow, ipcMain, screen, Tray, Menu, nativeImage, globalShortcut, shell, clipboard, Notification, systemPreferences, nativeTheme } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -247,7 +247,7 @@ function createOverlay() {
 function showOverlay(agent, label) {
   if (!config.overlay || !overlay) return;
   if (!overlay.isVisible()) overlay.showInactive();
-  sendOverlay({ type: 'active', agent, label, shortcut: '⌘⇧⎋' });
+  sendOverlay({ type: 'active', agent, label, shortcut: '⌘⇧esc' });
   clearTimeout(overlayIdle);
   overlayIdle = setTimeout(() => hideOverlay(), 4500);
 }
@@ -266,8 +266,8 @@ function hideOverlay(now = false) {
 // ---------------- Window ----------------
 function createWindow() {
   win = new BrowserWindow({
-    width: 1120,
-    height: 760,
+    width: 1180,
+    height: 820,
     minWidth: 880,
     minHeight: 600,
     title: 'Open Use',
@@ -275,7 +275,7 @@ function createWindow() {
     trafficLightPosition: { x: 18, y: 18 },
     vibrancy: 'sidebar',
     visualEffectState: 'followWindow',
-    backgroundColor: '#00000000',
+    backgroundColor: '#07080b',
     show: false,
     icon: path.join(ASSETS, 'icon.png'),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: false },
@@ -346,7 +346,7 @@ async function snapshotState() {
     tokens,
     activity: activity.slice().reverse(),
     lastShot,
-    shortcut: '⌘⇧⎋',
+    shortcut: '⌘⇧esc',
   };
 }
 
@@ -513,6 +513,7 @@ app.on('will-quit', () => {
 });
 
 app.whenReady().then(async () => {
+  nativeTheme.themeSource = 'dark';
   if (process.platform === 'darwin' && fs.existsSync(path.join(ASSETS, 'icon.png'))) app.dock.setIcon(path.join(ASSETS, 'icon.png'));
   createWindow();
   createOverlay();
@@ -521,7 +522,7 @@ app.whenReady().then(async () => {
   updateTray();
 
   globalShortcut.register(KILL_SHORTCUT, () => {
-    if (config.enabled) setEnabled(false, { reason: `Turned off with ${'⌘⇧⎋'}. Agents can't control this Mac.` });
+    if (config.enabled) setEnabled(false, { reason: `Turned off with ${'⌘⇧esc'}. Agents can't control this Mac.` });
   });
 
   if (config.enabledUntil) {

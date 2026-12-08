@@ -5,22 +5,30 @@ const out = path.join(__dirname, '..', 'src', 'assets'); const build = path.join
 fs.mkdirSync(out, { recursive: true });
 const ICON = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
 <defs>
- <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#34373e"/><stop offset="1" stop-color="#0c0d10"/></linearGradient>
- <linearGradient id="ring" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset=".5" stop-color="#cfd6df"/><stop offset="1" stop-color="#7d8898"/></linearGradient>
- <linearGradient id="ring2" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#ffffff" stop-opacity=".9"/><stop offset=".5" stop-color="#ffffff" stop-opacity="0"/></linearGradient>
- <radialGradient id="core" cx=".38" cy=".3" r=".75"><stop offset="0" stop-color="#fff"/><stop offset=".35" stop-color="#e3e8ef"/><stop offset="1" stop-color="#6f7b8c"/></radialGradient>
- <radialGradient id="glow" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#a9c4f0" stop-opacity=".55"/><stop offset="1" stop-color="#a9c4f0" stop-opacity="0"/></radialGradient>
- <linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".16"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/></linearGradient>
+ <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1a1d26"/><stop offset="1" stop-color="#05060a"/></linearGradient>
+ <radialGradient id="glow" cx=".5" cy=".62" r=".5"><stop offset="0" stop-color="#3d5cff" stop-opacity=".55"/><stop offset="1" stop-color="#3d5cff" stop-opacity="0"/></radialGradient>
+ <linearGradient id="pill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5b76ff"/><stop offset="1" stop-color="#2f4cf0"/></linearGradient>
+ <radialGradient id="knob" cx=".36" cy=".3" r=".8"><stop offset="0" stop-color="#ffffff"/><stop offset=".6" stop-color="#eef1f6"/><stop offset="1" stop-color="#c9d0dc"/></radialGradient>
+ <linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".12"/><stop offset=".45" stop-color="#fff" stop-opacity="0"/></linearGradient>
+ <filter id="blur" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="40"/></filter>
+ <clipPath id="sq"><rect x="100" y="100" width="824" height="824" rx="190"/></clipPath>
 </defs>
 <rect x="100" y="100" width="824" height="824" rx="190" fill="url(#bg)"/>
+<g clip-path="url(#sq)">
+ <rect x="100" y="100" width="824" height="824" fill="url(#glow)"/>
+ <rect x="506" y="40" width="12" height="380" fill="#fff" opacity=".55" filter="url(#blur)"/>
+ <rect x="509" y="60" width="6" height="330" fill="#cfd8ff" opacity=".5"/>
+</g>
 <rect x="100" y="100" width="824" height="412" rx="190" fill="url(#sheen)"/>
-<rect x="102" y="102" width="820" height="820" rx="188" fill="none" stroke="rgba(255,255,255,.16)" stroke-width="4"/>
-<circle cx="512" cy="512" r="300" fill="url(#glow)"/>
-<circle cx="512" cy="512" r="228" fill="none" stroke="url(#ring)" stroke-width="74"/>
-<circle cx="512" cy="512" r="228" fill="none" stroke="url(#ring2)" stroke-width="10" opacity=".6"/>
-<circle cx="512" cy="512" r="86" fill="url(#core)"/>
+<rect x="102" y="102" width="820" height="820" rx="188" fill="none" stroke="rgba(255,255,255,.14)" stroke-width="4"/>
+<rect x="232" y="392" width="560" height="300" rx="150" fill="#3d5cff" opacity=".55" filter="url(#blur)"/>
+<rect x="232" y="392" width="560" height="300" rx="150" fill="url(#pill)"/>
+<rect x="232" y="392" width="560" height="300" rx="150" fill="none" stroke="rgba(255,255,255,.25)" stroke-width="4"/>
+<circle cx="642" cy="542" r="118" fill="url(#knob)"/>
 </svg>`;
-const tray = (on) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 44 44"><circle cx="22" cy="22" r="13" fill="none" stroke="#000" stroke-width="5"/>${on ? '<circle cx="22" cy="22" r="5.5" fill="#000"/>' : ''}</svg>`;
+const tray = (on) => on
+  ? `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 44 44"><defs><mask id="m"><rect width="44" height="44" fill="#fff"/><circle cx="29" cy="22" r="6" fill="#000"/></mask></defs><rect x="5" y="12" width="34" height="20" rx="10" fill="#000" mask="url(#m)"/></svg>`
+  : `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 44 44"><rect x="6.5" y="13.5" width="31" height="17" rx="8.5" fill="none" stroke="#000" stroke-width="3"/><circle cx="15" cy="22" r="4.5" fill="#000"/></svg>`;
 async function render(svg, size, file) {
   const cap = Math.max(size, 256);
   const w = new BrowserWindow({ width: cap, height: cap, show: false, transparent: true, frame: false, webPreferences: { offscreen: true } });
