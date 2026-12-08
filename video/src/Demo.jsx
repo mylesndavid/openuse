@@ -3,11 +3,13 @@ import { AbsoluteFill, Sequence, useCurrentFrame, interpolate, spring, Easing } 
 import { loadFont } from '@remotion/google-fonts/Geist';
 import { loadFont as loadMono } from '@remotion/google-fonts/GeistMono';
 import { P } from './icons.js';
+import { DEVIN_MARK, CAPY_MARK, DEVIN_WORD, CAPY_WORD } from './brand.js';
+import { Img, staticFile } from 'remotion';
 
 const { fontFamily: SANS } = loadFont('normal', { weights: ['400', '500', '600', '700'] });
 const { fontFamily: MONO } = loadMono('normal', { weights: ['400', '500'] });
 
-export const DURATION = 964;
+export const DURATION = 1226;
 const FPS = 30;
 const C = {
   bg: '#06070a', panel: '#0e1015', panel2: '#14171f', line: 'rgba(255,255,255,0.08)', line2: 'rgba(255,255,255,0.14)',
@@ -35,10 +37,11 @@ const Logo = ({ name, size = 64, color }) => (
   <svg width={size} height={size} viewBox="0 0 24 24"><path d={P[name]} fill={color} /></svg>
 );
 
-const MONOGRAM = { devin: ['D', '#9db0ff', '#121a33'], capy: ['C', '#ffb48a', '#2a1a14'] };
+const SvgHtml = ({ html, size, color }) => <div style={{ width: size, height: size, color, lineHeight: 0 }} dangerouslySetInnerHTML={{ __html: html.replace('<svg', `<svg width="${size}" height="${size}"`) }} />;
 const AgentMark = ({ id, size = 40, radius }) => {
   const r = radius ?? size * 0.26;
-  if (MONOGRAM[id]) { const [l, fg, bg] = MONOGRAM[id]; return <div style={{ width: size, height: size, borderRadius: r, background: bg, boxShadow: `inset 0 0 0 1px ${fg}44`, display: 'grid', placeItems: 'center', font: `700 ${size * 0.5}px ${SANS}`, color: fg, flex: 'none' }}>{l}</div>; }
+  if (id === 'devin') return <div style={{ width: size, height: size, borderRadius: r, background: '#fff', display: 'grid', placeItems: 'center', flex: 'none' }}><SvgHtml html={DEVIN_MARK} size={size * 0.6} color="#000" /></div>;
+  if (id === 'capy') return <div style={{ width: size, height: size, borderRadius: r, background: '#000', boxShadow: 'inset 0 0 0 1px rgba(255,255,255,.12)', display: 'grid', placeItems: 'center', flex: 'none' }}><SvgHtml html={CAPY_MARK} size={size * 0.7} /></div>;
   const col = { claude: '#D97757', openai: '#f4f6fb', cursor: '#f4f6fb', googlegemini: '#8E75B2' }[id];
   return <div style={{ width: size, height: size, borderRadius: r, background: '#1d2029', display: 'grid', placeItems: 'center', flex: 'none' }}><Logo name={id} size={size * 0.56} color={col} /></div>;
 };
@@ -46,8 +49,8 @@ const AgentMark = ({ id, size = 40, radius }) => {
 const Backdrop = () => {
   const f = useCurrentFrame();
   let beam = lerp(f, 0, 60, 0, 1);
-  beam *= lerp(f, 802, 808, 1, 0.12, Easing.linear);
-  beam = Math.max(beam, lerp(f, 874, 914, 0.12, 1) * (f > 864 ? 1 : 0));
+  beam *= lerp(f, 1064, 1070, 1, 0.12, Easing.linear);
+  beam = Math.max(beam, lerp(f, 1136, 1176, 0.12, 1) * (f > 1126 ? 1 : 0));
   const sway = Math.sin(f / 70) * 18;
   return (
     <AbsoluteFill style={{ background: C.bg, overflow: 'hidden' }}>
@@ -404,9 +407,432 @@ const EndScene = () => {
   );
 };
 
+
+// ======================================================================
+// Agent UI replicas (ChatGPT, Claude, Devin, Capy, Codex)
+// ======================================================================
+const APPLE = '-apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif';
+const PROMPT = 'Book Bellwether for 2 on Friday at 7pm, then text Sam';
+const typedOf = (f, a = 2, b = 16) => PROMPT.slice(0, Math.floor(lerp(f, a, b, 0, PROMPT.length, Easing.linear)));
+const OUMark = ({ size = 18 }) => (
+  <div style={{ width: size * 1.7, height: size, borderRadius: size, background: C.acc, position: 'relative', flex: 'none' }}>
+    <div style={{ position: 'absolute', right: size * 0.12, top: size * 0.12, width: size * 0.76, height: size * 0.76, borderRadius: '50%', background: '#fff' }} />
+  </div>
+);
+const Spin = ({ f, color = '#999', size = 14 }) => (
+  <div style={{ width: size, height: size, borderRadius: '50%', border: `2px solid ${color}33`, borderTopColor: color, transform: `rotate(${f * 24}deg)` }} />
+);
+// connector result row shared by all replicas, styled per app via props
+const UseRow = ({ f, at, dark, font = APPLE, accent = C.acc }) => {
+  const p = sp(f, at), done = f > at + 14;
+  return (
+    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 12, padding: '12px 16px', borderRadius: 14, background: dark ? '#232323' : '#fff', boxShadow: `inset 0 0 0 1px ${dark ? '#333' : '#e6e6e6'}`, font: `500 19px ${font}`, color: dark ? '#eee' : '#111', opacity: p, transform: `translateY(${(1 - p) * 10}px)` }}>
+      <OUMark size={18} />
+      <span>Open Use</span>
+      <span style={{ color: dark ? '#888' : '#8a8a8a', fontWeight: 400 }}>{done ? 'Connected to Alex’s MacBook Pro' : 'Connecting to Alex’s MacBook Pro…'}</span>
+      {done ? <span style={{ width: 9, height: 9, borderRadius: 5, background: accent, boxShadow: `0 0 10px ${accent}` }} /> : <Spin f={f} />}
+    </div>
+  );
+};
+const AppWin = ({ children, bg = '#fff', dark, title }) => (
+  <div style={{ width: 1500, height: 880, borderRadius: 14, overflow: 'hidden', background: bg, position: 'relative', boxShadow: `0 0 0 1px ${dark ? 'rgba(255,255,255,.12)' : 'rgba(0,0,0,.18)'}, 0 60px 140px -30px rgba(0,0,0,.85)` }}>
+    <div style={{ position: 'absolute', left: 18, top: 18, display: 'flex', gap: 8, zIndex: 5 }}>{['#ff5f57', '#febc2e', '#28c840'].map((c) => <i key={c} style={{ width: 12, height: 12, borderRadius: 6, background: c, display: 'block' }} />)}</div>
+    {title}
+    {children}
+  </div>
+);
+
+const ChatGPTUI = ({ f }) => {
+  const sent = f > 18, t = typedOf(f);
+  const side = ['New chat', 'Search chats', 'Images', 'Codex', 'GPTs'];
+  return (
+    <AppWin bg="#fff">
+      <div style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: 260, background: '#f9f9f9', borderRight: '1px solid #ececec', padding: '60px 10px', font: `400 15px ${APPLE}`, color: '#0d0d0d' }}>
+        <div style={{ padding: '0 10px 18px' }}><Logo name="openai" size={26} color="#0d0d0d" /></div>
+        {side.map((x) => <div key={x} style={{ padding: '9px 10px', borderRadius: 10 }}>{x}</div>)}
+        <div style={{ padding: '22px 10px 8px', color: '#8f8f8f', fontSize: 13 }}>Chats</div>
+        {['Weekend plans', 'Q3 offsite agenda', 'Trip to Lisbon'].map((x) => <div key={x} style={{ padding: '8px 10px', color: '#0d0d0d' }}>{x}</div>)}
+      </div>
+      <div style={{ position: 'absolute', left: 290, top: 18, font: `500 19px ${APPLE}`, color: '#0d0d0d' }}>ChatGPT <span style={{ color: '#8f8f8f' }}>⌄</span></div>
+      <div style={{ position: 'absolute', left: 260, right: 0, top: 0, bottom: 0 }}>
+        {!sent ? (
+          <div style={{ position: 'absolute', left: 0, right: 0, top: 300, textAlign: 'center' }}>
+            <div style={{ font: `400 34px ${APPLE}`, color: '#0d0d0d', marginBottom: 34 }}>Where should we begin?</div>
+          </div>
+        ) : (
+          <div style={{ position: 'absolute', left: 170, right: 170, top: 110 }}>
+            <div style={{ marginLeft: 'auto', width: 'fit-content', maxWidth: 560, padding: '12px 18px', borderRadius: 22, background: '#f4f4f4', font: `400 19px/1.45 ${APPLE}`, color: '#0d0d0d' }}>{PROMPT}</div>
+            <div style={{ marginTop: 34, font: `400 19px/1.6 ${APPLE}`, color: '#0d0d0d', opacity: sp(f, 20) }}>On it. I’ll do this on your Mac.</div>
+            <div style={{ marginTop: 16 }}><UseRow f={f} at={22} /></div>
+          </div>
+        )}
+        <div style={{ position: 'absolute', left: '50%', transform: 'translateX(-50%)', top: sent ? 740 : 400, width: 760, height: 60, borderRadius: 30, background: '#fff', boxShadow: '0 0 0 1px #e5e5e5, 0 8px 24px rgba(0,0,0,.06)', display: 'flex', alignItems: 'center', padding: '0 12px 0 20px', gap: 14, font: `400 18px ${APPLE}` }}>
+          <span style={{ fontSize: 26, color: '#5d5d5d' }}>+</span>
+          <span style={{ flex: 1, color: sent || !t ? '#8f8f8f' : '#0d0d0d', whiteSpace: 'nowrap', overflow: 'hidden' }}>{sent ? 'Ask anything' : t || 'Ask anything'}</span>
+          <div style={{ width: 38, height: 38, borderRadius: 19, background: '#0d0d0d', display: 'grid', placeItems: 'center', color: '#fff', fontSize: 18 }}>↑</div>
+        </div>
+      </div>
+    </AppWin>
+  );
+};
+
+const ClaudeUI = ({ f }) => {
+  const sent = f > 18, t = typedOf(f);
+  const SERIF = 'Georgia, "Times New Roman", serif';
+  return (
+    <AppWin bg="#faf9f5">
+      <div style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: 72, borderRight: '1px solid #e8e6dc', background: '#f5f4ed', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 22, paddingTop: 60 }}>
+        {[0, 1, 2, 3].map((i) => <div key={i} style={{ width: 22, height: 22, borderRadius: 6, boxShadow: 'inset 0 0 0 1.6px #73726c' }} />)}
+      </div>
+      {!sent ? (
+        <div style={{ position: 'absolute', left: 72, right: 0, top: 250, textAlign: 'center' }}>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 16, font: `400 46px ${SERIF}`, color: '#3d3929' }}><Logo name="claude" size={42} color="#D97757" />Evening, Alex</div>
+        </div>
+      ) : (
+        <div style={{ position: 'absolute', left: 330, right: 330, top: 90 }}>
+          <div style={{ width: 'fit-content', maxWidth: 620, padding: '12px 18px', borderRadius: 14, background: '#f0eee6', font: `400 19px/1.45 ${APPLE}`, color: '#141413' }}>{PROMPT}</div>
+          <div style={{ marginTop: 30, display: 'flex', gap: 14, opacity: sp(f, 20) }}>
+            <Logo name="claude" size={26} color="#D97757" />
+            <div style={{ font: `400 21px/1.6 ${SERIF}`, color: '#141413' }}>I’ll book it in your browser, then message Sam.</div>
+          </div>
+          <div style={{ marginTop: 18, marginLeft: 40 }}><UseRow f={f} at={22} accent="#c96442" /></div>
+        </div>
+      )}
+      <div style={{ position: 'absolute', left: '50%', marginLeft: 36, transform: 'translateX(-50%)', top: sent ? 690 : 360, width: 720, height: 128, borderRadius: 20, background: '#fff', boxShadow: '0 0 0 1px #e3e1d7, 0 6px 20px rgba(60,50,20,.06)', padding: '20px 22px', font: `400 18px ${APPLE}` }}>
+        <div style={{ color: sent || !t ? '#9a988f' : '#141413', whiteSpace: 'nowrap', overflow: 'hidden' }}>{sent ? 'Reply to Claude…' : t || 'How can I help you today?'}</div>
+        <div style={{ position: 'absolute', left: 22, bottom: 16, display: 'flex', gap: 10 }}>{['+', '⚙'].map((x) => <div key={x} style={{ width: 32, height: 32, borderRadius: 8, boxShadow: 'inset 0 0 0 1px #e3e1d7', display: 'grid', placeItems: 'center', color: '#73726c' }}>{x}</div>)}</div>
+        <div style={{ position: 'absolute', right: 18, bottom: 16, display: 'flex', alignItems: 'center', gap: 14, color: '#73726c', fontSize: 15 }}>Claude Opus 5.5 ⌄<div style={{ width: 34, height: 34, borderRadius: 9, background: '#c96442', display: 'grid', placeItems: 'center', color: '#fff' }}>↑</div></div>
+      </div>
+    </AppWin>
+  );
+};
+
+const DevinUI = ({ f }) => {
+  const sent = f > 18, t = typedOf(f);
+  const I = '"Inter", ' + APPLE;
+  return (
+    <AppWin bg="#fafafa">
+      <div style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: 64, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 24, paddingTop: 70 }}>
+        {[0, 1, 2, 3].map((i) => <div key={i} style={{ width: 22, height: 22, borderRadius: i === 1 ? 7 : 11, background: i === 1 ? '#111' : 'none', boxShadow: i === 1 ? 'none' : 'inset 0 0 0 1.6px #777' }} />)}
+      </div>
+      <div style={{ position: 'absolute', left: 64, top: 50, bottom: 14, width: 330, background: '#fff', borderRadius: 12, boxShadow: '0 0 0 1px #ececec', padding: '18px 16px', font: `400 16px ${I}`, color: '#111' }}>
+        <div style={{ fontWeight: 500, marginBottom: 12 }}>Bots</div>
+        {[['Big Boss', 'Everything you asked for, the Dropd…'], ['Security Reviewer', 'Added to the PR. Admins can requir…'], ['Design Engineer', 'The Dropdown bug is fixed: Add Su…']].map(([a, b], i) => (
+          <div key={a} style={{ display: 'flex', gap: 12, padding: '9px 8px', borderRadius: 10, background: i === 1 ? '#f3f3f3' : 'none' }}><div style={{ width: 30, height: 30, borderRadius: 8, background: ['#dfe3ea', '#d9ddff', '#ffd9cf'][i] }} /><div><div style={{ fontSize: 15 }}>{a}</div><div style={{ fontSize: 13, color: '#888' }}>{b}</div></div></div>
+        ))}
+        <div style={{ fontWeight: 500, margin: '22px 0 10px' }}>Sessions</div>
+        {['Book dinner + text Sam', 'Patch vulnerable dependencies', 'Review authentication changes'].map((x, i) => <div key={x} style={{ padding: '8px 10px', borderRadius: 8, background: i === 0 ? '#f3f3f3' : 'none', fontSize: 15 }}>· {x}</div>)}
+      </div>
+      <div style={{ position: 'absolute', left: 420, top: 62, font: `400 15px ${I}`, color: '#555' }}>Personal  ›  Book dinner + text Sam</div>
+      <div style={{ position: 'absolute', left: 440, right: 60, top: 120 }}>
+        {sent && <>
+          <div style={{ marginLeft: 'auto', width: 'fit-content', maxWidth: 560, padding: '10px 16px', borderRadius: 14, background: '#efefef', font: `400 18px/1.45 ${I}`, color: '#111' }}>{PROMPT}</div>
+          <div style={{ marginTop: 26, display: 'flex', gap: 14, opacity: sp(f, 20) }}>
+            <div style={{ width: 34, height: 34, borderRadius: 9, background: '#111', display: 'grid', placeItems: 'center' }}><SvgHtml html={DEVIN_MARK} size={20} color="#fff" /></div>
+            <div><div style={{ font: `500 16px ${I}`, color: '#111' }}>Devin <span style={{ color: '#999', fontWeight: 400 }}>8:05 PM</span></div>
+              <div style={{ font: `400 18px/1.55 ${I}`, color: '#111', marginTop: 4 }}>Starting on Alex’s MacBook Pro. I’ll book it in the browser, then use Messages.</div>
+              <div style={{ marginTop: 14 }}><UseRow f={f} at={22} font={I} /></div></div>
+          </div>
+        </>}
+      </div>
+      <div style={{ position: 'absolute', left: 520, right: 140, bottom: 40, height: 120, borderRadius: 18, background: '#fff', boxShadow: '0 0 0 1px #e5e5e5', padding: '18px 20px', font: `400 17px ${I}` }}>
+        <div style={{ color: sent || !t ? '#999' : '#111' }}>{sent ? 'Plan a feature, fix bugs, or perform a security scan' : t || 'Plan a feature, fix bugs, or perform a security scan'}</div>
+        <div style={{ position: 'absolute', right: 16, bottom: 14, display: 'flex', alignItems: 'center', gap: 14, color: '#777' }}>Ultra<div style={{ width: 34, height: 34, borderRadius: 17, background: '#111', color: '#fff', display: 'grid', placeItems: 'center' }}>↑</div></div>
+      </div>
+    </AppWin>
+  );
+};
+
+const CapyUI = ({ f }) => {
+  const sent = f > 18, t = typedOf(f);
+  return (
+    <AppWin bg="#f7f7f7">
+      <div style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: 250, padding: '56px 14px', font: `400 15px ${APPLE}`, color: '#222' }}>
+        <div style={{ height: 30, marginBottom: 18, color: '#000' }}><div style={{ width: 92, height: 26, lineHeight: 0 }} dangerouslySetInnerHTML={{ __html: CAPY_WORD.replace('<svg', '<svg width="92" height="26"').replace(/fill="white"/g, 'fill="__W"').replace(/fill="black"/g, 'fill="white"').replace(/fill="__W"/g, 'fill="black"') }} /></div>
+        {['New thread', 'Threads', 'Issues', 'Pull requests', 'Automations'].map((x) => <div key={x} style={{ padding: '7px 8px' }}>{x}</div>)}
+        <div style={{ color: '#999', fontSize: 13, margin: '18px 8px 6px' }}>Captains</div>
+        {[['Personal', 1], ['Web', 2], ['API', 1]].map(([x, n], i) => <div key={x} style={{ display: 'flex', padding: '7px 8px', borderRadius: 8, background: i === 0 ? '#ebebeb' : 'none' }}>{x}<span style={{ marginLeft: 'auto', minWidth: 20, height: 20, borderRadius: 10, background: '#3a5bd9', color: '#fff', fontSize: 12, display: 'grid', placeItems: 'center' }}>{n}</span></div>)}
+      </div>
+      <div style={{ position: 'absolute', left: 250, top: 12, bottom: 12, width: 720, background: '#fff', borderRadius: 14, boxShadow: '0 0 0 1px #e8e8e8' }}>
+        <div style={{ position: 'absolute', left: 40, right: 40, top: 50 }}>
+          {sent && <>
+            <div style={{ marginLeft: 'auto', width: 'fit-content', maxWidth: 480, padding: '14px 18px', borderRadius: 14, background: '#f0f0f0', font: `400 19px/1.5 ${APPLE}`, color: '#111' }}>{PROMPT}</div>
+            <div style={{ textAlign: 'center', margin: '24px 0', color: '#888', font: `400 16px ${APPLE}`, opacity: sp(f, 19) }}>Worked for 2s</div>
+            <div style={{ font: `400 19px/1.6 ${APPLE}`, color: '#111', opacity: sp(f, 20) }}>Booking <span style={{ color: '#3a5bd9' }}>Bellwether</span> on Alex’s MacBook Pro, then texting <span style={{ color: '#3a5bd9' }}>Sam</span>.</div>
+            <div style={{ marginTop: 16 }}><UseRow f={f} at={22} accent="#3a5bd9" /></div>
+          </>}
+        </div>
+        <div style={{ position: 'absolute', left: 30, right: 30, bottom: 60, height: 116, borderRadius: 14, background: '#fff', boxShadow: '0 0 0 1px #e2e2e2, 0 4px 14px rgba(0,0,0,.05)', padding: '18px 20px', font: `400 18px ${APPLE}` }}>
+          <div style={{ color: sent || !t ? '#999' : '#111', whiteSpace: 'nowrap', overflow: 'hidden' }}>{sent ? 'Reply…' : t || 'Ask Capy anything'}</div>
+          <div style={{ position: 'absolute', left: 20, bottom: 14, display: 'flex', gap: 22, alignItems: 'center', color: '#555', fontSize: 16 }}>+<span><Logo name="claude" size={15} color="#555" /> Claude Opus 5.5 ⌄</span><span>Medium ⌄</span></div>
+          <div style={{ position: 'absolute', right: 14, bottom: 12, width: 38, height: 38, borderRadius: 9, background: '#3a5bd9', color: '#fff', display: 'grid', placeItems: 'center' }}>↑</div>
+        </div>
+        <div style={{ position: 'absolute', left: 40, bottom: 22, font: `400 15px ${APPLE}`, color: '#555' }}>☁ Cloud <span style={{ color: '#2fa84f' }}>●</span></div>
+      </div>
+      <div style={{ position: 'absolute', left: 990, right: 20, top: 56, font: `400 16px ${APPLE}`, color: '#222' }}>
+        {[['Needs you', 1, ['Confirm table for Friday']], ['In progress', 2, ['Book Bellwether · 7pm', 'Text Sam the details']]].map(([h, n, items]) => (
+          <div key={h} style={{ marginBottom: 18 }}><div style={{ padding: '8px 12px', borderRadius: 8, background: '#ededed', fontWeight: 500 }}>{h} <span style={{ color: '#999' }}>{n}</span></div>
+            {items.map((x) => <div key={x} style={{ padding: '10px 12px' }}>◔ {x}<div style={{ color: '#999', fontSize: 14 }}>on Alex’s MacBook Pro</div></div>)}</div>
+        ))}
+      </div>
+    </AppWin>
+  );
+};
+
+const CodexUI = ({ f }) => {
+  const sent = f > 18, t = typedOf(f);
+  return (
+    <AppWin bg="#181818" dark>
+      <div style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: 260, background: '#1f1f1f', borderRight: '1px solid #2b2b2b', padding: '60px 14px', font: `400 15px ${APPLE}`, color: '#cfcfcf' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 20, color: '#fff', fontWeight: 500 }}><Logo name="openai" size={20} color="#fff" />Codex</div>
+        {['New thread', 'Automations', 'Skills'].map((x) => <div key={x} style={{ padding: '8px 8px' }}>{x}</div>)}
+        <div style={{ color: '#777', fontSize: 13, margin: '18px 8px 6px' }}>Threads</div>
+        {['Book dinner + text Sam', 'Fix flaky checkout test', 'Refactor auth middleware'].map((x, i) => <div key={x} style={{ padding: '8px 8px', borderRadius: 8, background: i === 0 ? '#2a2a2a' : 'none' }}>{x}</div>)}
+      </div>
+      <div style={{ position: 'absolute', left: 260, right: 0, top: 0, bottom: 0 }}>
+        {!sent ? <div style={{ position: 'absolute', left: 0, right: 0, top: 300, textAlign: 'center', font: `400 34px ${APPLE}`, color: '#f2f2f2' }}>What should we build?</div> : (
+          <div style={{ position: 'absolute', left: 160, right: 160, top: 110 }}>
+            <div style={{ marginLeft: 'auto', width: 'fit-content', maxWidth: 560, padding: '12px 18px', borderRadius: 18, background: '#2a2a2a', font: `400 19px/1.45 ${APPLE}`, color: '#f2f2f2' }}>{PROMPT}</div>
+            <div style={{ marginTop: 30, font: `400 19px/1.6 ${APPLE}`, color: '#e6e6e6', opacity: sp(f, 20) }}>Using your Mac for this one.</div>
+            <div style={{ marginTop: 16 }}><UseRow f={f} at={22} dark /></div>
+          </div>
+        )}
+        <div style={{ position: 'absolute', left: '50%', transform: 'translateX(-50%)', top: sent ? 720 : 380, width: 780, height: 110, borderRadius: 22, background: '#262626', boxShadow: 'inset 0 0 0 1px #343434', padding: '18px 22px', font: `400 18px ${APPLE}` }}>
+          <div style={{ color: sent || !t ? '#8a8a8a' : '#f2f2f2', whiteSpace: 'nowrap', overflow: 'hidden' }}>{sent ? 'Ask for follow-up changes' : t || 'Ask Codex anything'}</div>
+          <div style={{ position: 'absolute', left: 22, bottom: 14, display: 'flex', gap: 18, color: '#9a9a9a', fontSize: 15 }}><span>+</span><span>GPT-5.5 ⌄</span><span>Local ⌄</span></div>
+          <div style={{ position: 'absolute', right: 14, bottom: 12, width: 36, height: 36, borderRadius: 18, background: '#f2f2f2', color: '#111', display: 'grid', placeItems: 'center' }}>↑</div>
+        </div>
+      </div>
+    </AppWin>
+  );
+};
+
+const REPLICAS = [[ChatGPTUI, 'ChatGPT'], [ClaudeUI, 'Claude'], [DevinUI, 'Devin'], [CapyUI, 'Capy'], [CodexUI, 'Codex']];
+const STEP = 40, FAN = 206;
+const ReplicaScene = () => {
+  const f = useCurrentFrame();
+  const mix3 = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
+  return (
+    <AbsoluteFill style={{ perspective: 2600 }}>
+      {REPLICAS.map(([UI, name], i) => {
+        const st = i * STEP;
+        const enter = sp(f, st, { damping: 22, stiffness: 120 }), exit = i < REPLICAS.length - 1 ? sp(f, st + STEP + 6, { damping: 24, stiffness: 110 }) : 0;
+        const fan = sp(f, FAN + i * 3, { damping: 20, stiffness: 100 });
+        // [x, y, z, rotY, scale, opacity]
+        let v = mix3([1500, 0, -200, -35, 1, 0], [0, 0, 0, 0, 1, 1], enter);
+        v = mix3(v, [-260, -30, -700, 18, 1, 0], exit);
+        v = mix3(v, [(i - 2) * 352, 70, 0, (i - 2) * -6, 0.22, 1], fan);
+        const local = Math.max(0, Math.min(f - st, 70));
+        return (
+          <div key={name} style={{ position: 'absolute', left: 210, top: 100, width: 1500, height: 880, transform: `translate3d(${v[0]}px, ${v[1]}px, ${v[2]}px) rotateY(${v[3]}deg) scale(${v[4]})`, opacity: v[5], transformOrigin: '50% 50%', zIndex: i }}>
+            <UI f={local} />
+            <div style={{ position: 'absolute', left: 0, right: 0, top: 900, textAlign: 'center', font: `500 96px ${SANS}`, color: C.text, opacity: fan }}>{name}</div>
+          </div>
+        );
+      })}
+      <div style={{ position: 'absolute', top: 210, width: '100%', display: 'flex', justifyContent: 'center' }}>{f > FAN + 8 && <Words text="Every agent. One Mac." size={96} start={FAN + 10} accent={['One']} />}</div>
+    </AbsoluteFill>
+  );
+};
+
+// ======================================================================
+// macOS screen content: Safari booking -> un-fullscreen -> Messages
+// ======================================================================
+const WALL = 'radial-gradient(120% 90% at 20% 10%, #3b5bff 0%, #1b2a8f 35%, #0b0f2e 70%, #05060f 100%)';
+const DockIcon = ({ kind, size = 64 }) => {
+  const r = size * 0.23, base = { width: size, height: size, borderRadius: r, position: 'relative', overflow: 'hidden', boxShadow: '0 2px 6px rgba(0,0,0,.35), inset 0 0 0 0.5px rgba(255,255,255,.25)' };
+  if (kind === 'finder') return <div style={{ ...base, background: 'linear-gradient(90deg,#1e7cf2 50%,#c9e4ff 50%)' }}><i style={{ position: 'absolute', left: '30%', top: '30%', width: 5, height: 12, background: '#0b2a55', borderRadius: 3 }} /><i style={{ position: 'absolute', left: '64%', top: '30%', width: 5, height: 12, background: '#0b2a55', borderRadius: 3 }} /><i style={{ position: 'absolute', left: '28%', top: '62%', width: '44%', height: 6, borderBottom: '3px solid #0b2a55', borderRadius: '0 0 50% 50%' }} /></div>;
+  if (kind === 'safari') return <div style={{ ...base, background: '#fff', display: 'grid', placeItems: 'center' }}><div style={{ width: size * 0.8, height: size * 0.8, borderRadius: '50%', background: 'radial-gradient(circle,#36c2ff,#1a6bf0)', display: 'grid', placeItems: 'center' }}><div style={{ width: 6, height: size * 0.6, background: 'linear-gradient(#ff3b30 50%,#fff 50%)', transform: 'rotate(45deg)', borderRadius: 3 }} /></div></div>;
+  if (kind === 'messages') return <div style={{ ...base, background: 'linear-gradient(#5cf777,#0abf2f)', display: 'grid', placeItems: 'center' }}><div style={{ width: size * 0.62, height: size * 0.5, borderRadius: '50%', background: '#fff' }} /></div>;
+  if (kind === 'mail') return <div style={{ ...base, background: 'linear-gradient(#5fb8ff,#1468ef)', display: 'grid', placeItems: 'center' }}><div style={{ width: size * 0.62, height: size * 0.42, background: '#fff', borderRadius: 4, clipPath: 'polygon(0 0,50% 55%,100% 0,100% 100%,0 100%)' }} /></div>;
+  if (kind === 'calendar') return <div style={{ ...base, background: '#fff', textAlign: 'center' }}><div style={{ font: `600 ${size * 0.17}px ${APPLE}`, color: '#ff3b30', marginTop: size * 0.1 }}>FRI</div><div style={{ font: `300 ${size * 0.46}px/1 ${APPLE}`, color: '#111' }}>13</div></div>;
+  if (kind === 'notes') return <div style={{ ...base, background: 'linear-gradient(#ffd84d 26%,#fff 26%)' }} />;
+  if (kind === 'openuse') return <div style={{ ...base, background: '#0b0d12', display: 'grid', placeItems: 'center' }}><OUMark size={size * 0.34} /></div>;
+  return <div style={base} />;
+};
+const DOCK = ['finder', 'safari', 'messages', 'mail', 'calendar', 'notes', 'openuse'];
+// dock geometry in screen coords (1600x1000)
+const DOCK_X0 = 800 - (DOCK.length * 74) / 2 + 5, DOCK_Y = 922;
+const dockPos = (k) => [DOCK_X0 + DOCK.indexOf(k) * 74 + 32, DOCK_Y + 32];
+
+const BookingPage = ({ f, K }) => {
+  // fixed 1560x852 layout, same as before
+  const days = [['Thu', '12'], ['Fri', '13'], ['Sat', '14'], ['Sun', '15']], times = ['6:30', '7:00', '7:30', '8:00'];
+  const name = 'Alex Kim'.slice(0, Math.floor(lerp(f, K.name + 4, K.name + 22, 0, 8, Easing.linear)));
+  const confirm = pop(f, K.btn + 8);
+  return (
+    <div style={{ position: 'absolute', inset: 0, background: '#fbfcfd' }}>
+      <div style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: 640, background: 'linear-gradient(160deg,#101a3d,#0b0d12 70%)', overflow: 'hidden' }}>
+        {[0, 1, 2].map((i) => <div key={i} style={{ position: 'absolute', left: 110 + i * 150, top: 470 + (i % 2) * 90, width: 220, height: 220, borderRadius: '50%', boxShadow: 'inset 0 0 0 2px rgba(255,255,255,.12)', background: 'radial-gradient(circle at 40% 35%, rgba(255,255,255,.14), rgba(255,255,255,.02) 70%)' }} />)}
+        <div style={{ position: 'absolute', left: 64, top: 80, font: `400 104px/1 Georgia, serif`, color: '#fff', letterSpacing: '-0.03em' }}>Bellwether</div>
+        <div style={{ position: 'absolute', left: 68, top: 206, font: `500 17px ${MONO}`, letterSpacing: '.12em', color: 'rgba(255,255,255,.55)' }}>SEASONAL KITCHEN · TABLES FOR TONIGHT</div>
+      </div>
+      {[['DATE', 150], ['TIME', 302], ['GUESTS', 432], ['NAME', 562]].map(([l, y]) => <div key={l} style={{ position: 'absolute', left: 760, top: y - 6, font: `500 15px ${MONO}`, letterSpacing: '.12em', color: '#6b7280' }}>{l}</div>)}
+      {days.map(([d, n], i) => <Chip key={d} f={f} at={K.fri} x={760 + i * 176} y={180} w={160} h={84} label={d} sub={n} on={i === 1 && f >= K.fri} />)}
+      {times.map((t, i) => <Chip key={t} f={f} at={K.time} x={760 + i * 176} y={332} w={160} h={64} label={t} on={i === 1 && f >= K.time} />)}
+      {[1, 2, 3, 4].map((g, i) => <Chip key={g} f={f} at={K.two} x={760 + i * 92} y={462} w={80} h={64} label={g} on={g === 2 && f >= K.two} />)}
+      <div style={{ position: 'absolute', left: 760, top: 592, width: 720, height: 64, borderRadius: 14, background: '#fff', boxShadow: f >= K.name && f < K.btn ? `inset 0 0 0 2px ${C.acc}, 0 0 0 5px rgba(61,92,255,.15)` : 'inset 0 0 0 1.5px #dfe3ea', font: `500 24px/64px ${SANS}`, color: '#0b0d12', padding: '0 20px' }}>{name}</div>
+      <div style={{ position: 'absolute', left: 760, top: 700, width: 720, height: 76, borderRadius: 16, background: C.acc, color: '#fff', display: 'grid', placeItems: 'center', font: `600 25px ${SANS}`, transform: `scale(${pressAt(f, [K.btn]) ? 0.97 : 1})` }}>Reserve table</div>
+      {confirm > 0.01 && (
+        <AbsoluteFill style={{ background: `rgba(11,13,18,${0.35 * Math.min(1, confirm)})`, alignItems: 'center', justifyContent: 'center' }}>
+          <div style={{ width: 620, padding: '48px 50px', borderRadius: 26, background: '#fff', transform: `scale(${0.85 + 0.15 * confirm})`, opacity: Math.min(1, confirm * 1.5), textAlign: 'center', boxShadow: '0 50px 100px -30px rgba(0,0,0,.5)' }}>
+            <div style={{ width: 84, height: 84, borderRadius: 42, background: C.acc, margin: '0 auto 24px', display: 'grid', placeItems: 'center' }}><svg width="44" height="44" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="#fff" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" /></svg></div>
+            <div style={{ font: `600 46px ${SANS}`, letterSpacing: '-0.03em', color: '#0b0d12' }}>You’re booked</div>
+            <div style={{ font: `400 23px ${SANS}`, color: '#3a404c', marginTop: 10 }}>Friday 13 · 7:00 PM · 2 guests</div>
+          </div>
+        </AbsoluteFill>
+      )}
+    </div>
+  );
+};
+
+const MSG = 'Booked Bellwether for Friday at 7! Table for 2 🎉';
+const ScreenContent = ({ f }) => {
+  // timeline (local to laptop scene)
+  const K = { fri: 22, time: 40, two: 56, name: 68, btn: 100 };
+  const FS0 = 172, FS1 = 198; // de-fullscreen
+  const fs = lerp(f, FS0, FS1, 0, 1, IO);
+  const win = { x: 70 * fs, y: 60 * fs, w: 1600 - 640 * fs, h: 1000 - 380 * fs };
+  // page cursor in page coords (1560x852)
+  const pageCur = track(f, [[0, 1300, 800], [8, 1300, 800], [20, 1016, 222], [28, 1016, 222], [38, 1016, 364], [46, 1016, 364], [54, 892, 494], [60, 892, 494], [66, 900, 624], [92, 900, 624], [98, 1120, 736], [160, 1120, 736]]);
+  const chromeH = 52 * (fs > 0 ? 1 : 1), pageScale = win.w / 1560, pageH = 852 * pageScale;
+  // convert to screen coords
+  let cur = [win.x + pageCur[0] * pageScale, win.y + chromeH + pageCur[1] * pageScale];
+  const [mx, my] = dockPos('messages');
+  const MS = { open: 226, input: 252, type0: 258, type1: 292, send: 298 };
+  const msgWin = { x: 640, y: 210, w: 820, h: 560 };
+  if (f > FS1) cur = track(f, [[FS1, cur[0], cur[1]], [222, mx, my - 6], [244, mx, my - 6], [MS.input - 2, msgWin.x + 520, msgWin.y + 512], [400, msgWin.x + 520, msgWin.y + 512]]);
+  const msgOpen = f >= MS.open ? sp(f, MS.open, { damping: 18, stiffness: 140 }) : 0;
+  const typed = MSG.slice(0, Math.floor(lerp(f, MS.type0, MS.type1, 0, MSG.length, Easing.linear)));
+  const sentP = f >= MS.send ? pop(f, MS.send) : 0;
+  const bounce = f >= MS.open - 2 && f < MS.open + 24 ? Math.abs(Math.sin(((f - MS.open + 2) / 26) * Math.PI * 2)) * 18 : 0;
+  return (
+    <div style={{ position: 'relative', width: 1600, height: 1000, overflow: 'hidden', background: WALL, fontFamily: APPLE }}>
+      {/* menu bar */}
+      <div style={{ position: 'absolute', left: 0, right: 0, top: 0, height: 30, background: 'rgba(12,16,40,.35)', backdropFilter: 'blur(20px)', display: 'flex', alignItems: 'center', gap: 22, padding: '0 18px', font: `500 15px ${APPLE}`, color: '#fff', opacity: fs }}>
+        <span style={{ fontSize: 17 }}></span><b>{f > MS.open ? 'Messages' : 'Safari'}</b><span>File</span><span>Edit</span><span>View</span><span>Window</span>
+        <span style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 8 }}><OUMark size={12} />Fri 6:42 PM</span>
+      </div>
+      {/* dock */}
+      <div style={{ position: 'absolute', left: DOCK_X0 - 10, top: DOCK_Y - 10, width: DOCK.length * 74 + 10, height: 84, borderRadius: 26, background: 'rgba(255,255,255,.18)', boxShadow: 'inset 0 0 0 1px rgba(255,255,255,.28)', backdropFilter: 'blur(24px)', display: 'flex', alignItems: 'center', gap: 10, padding: '0 10px', opacity: fs }}>
+        {DOCK.map((k) => <div key={k} style={{ transform: `translateY(${k === 'messages' ? -bounce : 0}px)`, position: 'relative' }}><DockIcon kind={k} />{(k === 'safari' || (k === 'messages' && f >= MS.open)) && <i style={{ position: 'absolute', left: 29, bottom: -9, width: 5, height: 5, borderRadius: 3, background: 'rgba(255,255,255,.85)' }} />}</div>)}
+      </div>
+      {/* safari window */}
+      <div style={{ position: 'absolute', left: win.x, top: win.y, width: win.w, height: chromeH + pageH, borderRadius: 12 * fs, overflow: 'hidden', boxShadow: fs ? `0 30px 80px rgba(0,0,0,${0.5 * fs}), 0 0 0 0.5px rgba(0,0,0,.5)` : 'none', background: '#fff' }}>
+        <div style={{ height: chromeH, background: '#f6f6f6', borderBottom: '1px solid #ddd', display: 'flex', alignItems: 'center', gap: 10, padding: '0 16px' }}>
+          {['#ff5f57', '#febc2e', '#28c840'].map((c) => <i key={c} style={{ width: 12, height: 12, borderRadius: 6, background: c, display: 'block', opacity: fs }} />)}
+          <div style={{ margin: '0 auto', width: '46%', height: 32, borderRadius: 9, background: '#e9e9ea', font: `400 14px/32px ${APPLE}`, color: '#333', textAlign: 'center' }}>🔒 bellwether.example</div>
+        </div>
+        <div style={{ position: 'absolute', left: 0, top: chromeH, width: 1560, height: 852, transform: `scale(${pageScale})`, transformOrigin: '0 0' }}><BookingPage f={f} K={K} /></div>
+      </div>
+      {/* messages window */}
+      {msgOpen > 0.01 && (
+        <div style={{ position: 'absolute', left: msgWin.x, top: msgWin.y, width: msgWin.w, height: msgWin.h, borderRadius: 14, overflow: 'hidden', background: '#fff', boxShadow: '0 40px 100px rgba(0,0,0,.55), 0 0 0 0.5px rgba(0,0,0,.5)', transform: `translate(${(1 - msgOpen) * (mx - msgWin.x - msgWin.w / 2)}px, ${(1 - msgOpen) * (my - msgWin.y - msgWin.h / 2)}px) scale(${0.1 + 0.9 * msgOpen})`, opacity: Math.min(1, msgOpen * 1.6) }}>
+          <div style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: 260, background: '#f2f2f4', borderRight: '1px solid #ddd', padding: '50px 10px' }}>
+            {['#ff5f57', '#febc2e', '#28c840'].map((c, i) => <i key={c} style={{ position: 'absolute', left: 16 + i * 20, top: 16, width: 12, height: 12, borderRadius: 6, background: c }} />)}
+            {[['Sam', 'dinner friday?', true], ['Mom', 'Call me when you land', false], ['Jordan', 'lol yes', false]].map(([n, m, sel]) => (
+              <div key={n} style={{ display: 'flex', gap: 10, padding: '10px', borderRadius: 10, background: sel ? '#0a84ff' : 'none', color: sel ? '#fff' : '#111', marginBottom: 2 }}>
+                <div style={{ width: 38, height: 38, borderRadius: 19, background: sel ? 'rgba(255,255,255,.3)' : 'linear-gradient(#b6bac3,#8c919c)', display: 'grid', placeItems: 'center', color: '#fff', font: `600 16px ${APPLE}` }}>{n[0]}</div>
+                <div><div style={{ font: `600 15px ${APPLE}` }}>{n}</div><div style={{ font: `400 14px ${APPLE}`, opacity: 0.75 }}>{n === 'Sam' && sentP > 0.5 ? 'Booked Bellwether…' : m}</div></div>
+              </div>
+            ))}
+          </div>
+          <div style={{ position: 'absolute', left: 260, right: 0, top: 0, height: 52, borderBottom: '1px solid #eee', font: `500 15px/52px ${APPLE}`, color: '#111', paddingLeft: 20 }}><span style={{ color: '#999' }}>To:</span> Sam</div>
+          <div style={{ position: 'absolute', left: 280, right: 20, top: 80, display: 'flex', flexDirection: 'column', gap: 8, font: `400 17px/1.35 ${APPLE}` }}>
+            <div style={{ alignSelf: 'flex-start', padding: '9px 14px', borderRadius: 18, background: '#e9e9eb', color: '#111' }}>dinner friday?</div>
+            {sentP > 0.01 && <div style={{ alignSelf: 'flex-end', maxWidth: 380, padding: '9px 14px', borderRadius: 18, background: '#0a84ff', color: '#fff', transform: `translateY(${(1 - sentP) * 30}px) scale(${0.8 + 0.2 * sentP})`, transformOrigin: '100% 100%' }}>{MSG}</div>}
+            {f > MS.send + 14 && <div style={{ alignSelf: 'flex-end', font: `500 12px ${APPLE}`, color: '#8e8e93' }}>Delivered</div>}
+          </div>
+          <div style={{ position: 'absolute', left: 280, right: 20, bottom: 16, height: 38, borderRadius: 19, boxShadow: f >= MS.input && f < MS.send ? 'inset 0 0 0 2px #0a84ff' : 'inset 0 0 0 1px #d4d4d8', font: `400 16px/38px ${APPLE}`, padding: '0 16px', color: typed && f < MS.send ? '#111' : '#a1a1a6', whiteSpace: 'nowrap', overflow: 'hidden' }}>{f < MS.send && typed ? typed : 'iMessage'}</div>
+        </div>
+      )}
+      <Cursor x={cur[0]} y={cur[1]} tag="Devin" press={pressAt(f, [K.fri, K.time, K.two, K.name, K.btn, 244, MS.input])} />
+    </div>
+  );
+};
+
+// ======================================================================
+// CSS-3D MacBook Pro (Space Black, notch) with live screen
+// ======================================================================
+const KEY_ROWS = [[14, 0.55], [14, 1], [14, 1], [13, 1], [12, 1], [9, 1]];
+const MacBook = ({ f, rotY, rotX }) => {
+  const LW = 1460, LH = 940, BEZ = 18, TOP = 24, BD = 980, TH = 22;
+  const sw = LW - BEZ * 2, sh = LH - TOP - BEZ, sc = sw / 1600;
+  return (
+    <div style={{ position: 'absolute', left: 960 - LW / 2, top: 120, width: LW, height: LH, transformStyle: 'preserve-3d', transform: `rotateX(${rotX}deg) rotateY(${rotY}deg)`, transformOrigin: `50% 100%` }}>
+      {/* lid back (aluminum) */}
+      <div style={{ position: 'absolute', inset: 0, borderRadius: '30px 30px 14px 14px', background: 'linear-gradient(160deg,#3b3c41,#1f2023 60%,#141518)', transform: 'translateZ(-9px)', transformOrigin: '50% 100%' }} />
+      {/* lid rim layers for thickness */}
+      {[-7, -5, -3, -1].map((z) => <div key={z} style={{ position: 'absolute', inset: 0, borderRadius: '30px 30px 14px 14px', background: '#2a2b2f', transform: `translateZ(${z}px)` }} />)}
+      {/* lid front: bezel + screen */}
+      <div style={{ position: 'absolute', inset: 0, borderRadius: '30px 30px 14px 14px', background: '#050506', boxShadow: 'inset 0 0 0 2px #3a3b40, inset 0 0 0 3px #0a0a0b' }}>
+        <div style={{ position: 'absolute', left: BEZ, top: TOP, width: sw, height: sh, borderRadius: '12px 12px 4px 4px', overflow: 'hidden', background: '#000' }}>
+          <div style={{ width: 1600, height: 1000, transform: `scale(${sc})`, transformOrigin: '0 0' }}><ScreenContent f={f} /></div>
+          <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(118deg, rgba(255,255,255,.10) 0%, rgba(255,255,255,.03) 28%, transparent 42%)', pointerEvents: 'none' }} />
+        </div>
+        {/* notch */}
+        <div style={{ position: 'absolute', left: LW / 2 - 92, top: TOP - 1, width: 184, height: 30, background: '#050506', borderRadius: '0 0 14px 14px' }}><i style={{ position: 'absolute', left: 86, top: 9, width: 11, height: 11, borderRadius: 6, background: 'radial-gradient(circle at 40% 40%, #2a3350, #07080c 70%)' }} /></div>
+      </div>
+      {/* hinge */}
+      <div style={{ position: 'absolute', left: 120, right: 120, top: LH - 6, height: 14, borderRadius: 7, background: 'linear-gradient(#141518,#2b2c30)' }} />
+      {/* base: hangs from the hinge and folds flat toward the viewer */}
+      <div style={{ position: 'absolute', left: -20, top: LH, width: LW + 40, height: BD, transformStyle: 'preserve-3d', transformOrigin: '50% 0', transform: 'rotateX(80deg)' }}>
+        <div style={{ position: 'absolute', inset: 0, borderRadius: '10px 10px 34px 34px', background: 'linear-gradient(180deg,#2f3034 0%,#26272b 55%,#1d1e21 100%)', boxShadow: 'inset 0 2px 0 rgba(255,255,255,.08)' }}>
+          {/* speaker grilles */}
+          {[60, LW + 40 - 60 - 110].map((x) => <div key={x} style={{ position: 'absolute', left: x, top: 60, width: 110, height: 470, backgroundImage: 'radial-gradient(circle, #0c0c0e 1.6px, transparent 2px)', backgroundSize: '9px 9px', opacity: 0.9 }} />)}
+          {/* keyboard well */}
+          <div style={{ position: 'absolute', left: 200, right: 200, top: 50, height: 500, borderRadius: 12, background: '#0b0b0d', padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
+            {KEY_ROWS.map(([n, hgt], r) => (
+              <div key={r} style={{ display: 'flex', gap: 10, height: 70 * hgt }}>
+                {Array.from({ length: n }).map((_, k) => {
+                  const wide = (r === 5 && k === 4) ? 5.2 : (r > 0 && (k === 0 || k === n - 1)) ? 1.5 : 1;
+                  return <div key={k} style={{ flex: wide, borderRadius: 7, background: 'linear-gradient(180deg,#1b1b1e,#121214)', boxShadow: 'inset 0 1px 0 rgba(255,255,255,.07), 0 1px 0 #000' }} />;
+                })}
+              </div>
+            ))}
+          </div>
+          {/* trackpad */}
+          <div style={{ position: 'absolute', left: '50%', marginLeft: -340, top: 590, width: 680, height: 340, borderRadius: 18, background: 'linear-gradient(180deg,#2b2c30,#232427)', boxShadow: 'inset 0 0 0 1.5px #3a3b40, inset 0 2px 0 rgba(255,255,255,.05)' }} />
+        </div>
+        {/* front edge thickness */}
+        <div style={{ position: 'absolute', left: 30, right: 30, top: BD - 1, height: TH, transformOrigin: '50% 0', transform: 'rotateX(-90deg)', background: 'linear-gradient(180deg,#45464b,#1a1b1e)', borderRadius: '0 0 12px 12px' }}>
+          <div style={{ position: 'absolute', left: '50%', marginLeft: -60, top: 0, width: 120, height: 6, borderRadius: '0 0 8px 8px', background: '#141518' }} />
+        </div>
+      </div>
+    </div>
+  );
+};
+
+const LaptopScene = () => {
+  const f = useCurrentFrame();
+  // camera: start inside the screen, pull out at ~112 to a 3/4 view, slow drift after
+  const out = lerp(f, 108, 168, 0, 1, Easing.bezier(0.65, 0, 0.2, 1));
+  const rotY = -2 + -22 * out + Math.sin(f / 90) * 1.2 * out;
+  const rotX = 8 + 6 * out;
+  const S = 2.05 + (0.72 - 2.05) * out + lerp(f, 168, 350, 0, 0.07, Easing.linear);
+  const ty = -140 + (150) * out; // center the screen when zoomed in
+  const tx = 0 + 40 * out;
+  const capP = sp(f, 4);
+  const caption = f < 104 ? 'Booking in your browser' : f < 200 ? 'Booked. Now leaving the browser' : f < 298 ? 'Texting Sam in Messages' : 'Done. Sam knows.';
+  return (
+    <AbsoluteFill style={{ overflow: 'hidden' }}>
+      <div style={{ position: 'absolute', left: 960 - 900, top: 760, width: 1800, height: 500, borderRadius: '50%', background: `radial-gradient(closest-side, rgba(61,92,255,${0.22 * out}), transparent)` }} />
+      <AbsoluteFill style={{ perspective: 2600, perspectiveOrigin: '50% 40%', transform: `translate(${tx}px, ${ty}px) scale(${S})`, transformOrigin: '50% 50%' }}>
+        <div style={{ position: 'absolute', inset: 0, transformStyle: 'preserve-3d', transform: 'translateY(-60px)' }}>
+          <MacBook f={f} rotY={rotY} rotX={rotX} />
+        </div>
+      </AbsoluteFill>
+      <div style={{ position: 'absolute', left: '50%', top: 44, transform: `translateX(-50%) translateY(${(1 - capP) * -30}px)`, opacity: capP, display: 'flex', alignItems: 'center', gap: 14, padding: '14px 24px 14px 16px', borderRadius: 999, background: 'rgba(14,16,21,.92)', boxShadow: `0 0 0 1px ${C.line2}, 0 20px 50px rgba(0,0,0,.5)`, font: `500 22px ${SANS}`, color: C.text, whiteSpace: 'nowrap', zIndex: 10 }}>
+        <AgentMark id="devin" size={32} radius={9} />Devin<span style={{ color: C.faint, font: `500 16px ${MONO}` }}>☁ remote</span><span style={{ color: C.mute }}>{caption}</span>
+        <span style={{ font: `500 16px ${MONO}`, color: C.faint, paddingLeft: 14, borderLeft: `1px solid ${C.line2}` }}>⌘⇧esc to stop</span>
+      </div>
+    </AbsoluteFill>
+  );
+};
+
 const SCENES = [
-  [0, 92, Intro], [90, 122, AppScene], [208, 132, RemoteScene], [336, 140, ChatScene], [472, 214, BrowserScene],
-  [682, 94, AgentsScene], [772, 94, KillScene], [864, 100, EndScene],
+  [0, 92, Intro], [90, 270, ReplicaScene], [356, 120, AppScene], [472, 130, RemoteScene], [598, 350, LaptopScene],
+  [944, 94, AgentsScene], [1034, 94, KillScene], [1126, 100, EndScene],
 ];
 
 export const Demo = () => (
