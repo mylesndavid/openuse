@@ -9,7 +9,6 @@ import { Img, staticFile } from 'remotion';
 const { fontFamily: SANS } = loadFont('normal', { weights: ['400', '500', '600', '700'] });
 const { fontFamily: MONO } = loadMono('normal', { weights: ['400', '500'] });
 
-export const DURATION = 1226;
 const FPS = 30;
 const C = {
   bg: '#06070a', panel: '#0e1015', panel2: '#14171f', line: 'rgba(255,255,255,0.08)', line2: 'rgba(255,255,255,0.14)',
@@ -48,9 +47,7 @@ const AgentMark = ({ id, size = 40, radius }) => {
 
 const Backdrop = () => {
   const f = useCurrentFrame();
-  let beam = lerp(f, 0, 60, 0, 1);
-  beam *= lerp(f, 1064, 1070, 1, 0.12, Easing.linear);
-  beam = Math.max(beam, lerp(f, 1136, 1176, 0.12, 1) * (f > 1126 ? 1 : 0));
+  const beam = lerp(f, 0, 60, 0, 1);
   const sway = Math.sin(f / 70) * 18;
   return (
     <AbsoluteFill style={{ background: C.bg, overflow: 'hidden' }}>
@@ -121,7 +118,7 @@ const Switch = ({ on, w = 200, h = 110 }) => {
 const Intro = () => (
   <AbsoluteFill style={{ alignItems: 'center', justifyContent: 'center' }}>
     <Sequence durationInFrames={48} layout="none"><AbsoluteFill style={{ alignItems: 'center', justifyContent: 'center' }}><Words text="Every agent. Anywhere." start={4} size={140} out={36} /></AbsoluteFill></Sequence>
-    <Sequence from={44} layout="none"><AbsoluteFill style={{ alignItems: 'center', justifyContent: 'center' }}><Words text="Can now use your computer." start={0} size={140} accent={['use']} /></AbsoluteFill></Sequence>
+    <Sequence from={44} layout="none"><AbsoluteFill style={{ alignItems: 'center', justifyContent: 'center' }}><Words text="Can now use your computer." start={0} size={140} accent={['use']} out={42} /></AbsoluteFill></Sequence>
   </AbsoluteFill>
 );
 
@@ -608,29 +605,31 @@ const CodexUI = ({ f }) => {
 };
 
 const REPLICAS = [[ChatGPTUI, 'ChatGPT'], [ClaudeUI, 'Claude'], [DevinUI, 'Devin'], [CapyUI, 'Capy'], [CodexUI, 'Codex']];
-const STEP = 40, FAN = 206;
-const ReplicaScene = () => {
-  const f = useCurrentFrame();
+const STEP = 40, FAN = 206, LAP = 262; // LAP: story frame where the laptop rises and the cards fly into it
+const ReplicaLayer = ({ f }) => {
   const mix3 = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
+  if (f > LAP + 60) return null;
   return (
     <AbsoluteFill style={{ perspective: 2600 }}>
       {REPLICAS.map(([UI, name], i) => {
         const st = i * STEP;
         const enter = sp(f, st, { damping: 22, stiffness: 120 }), exit = i < REPLICAS.length - 1 ? sp(f, st + STEP + 6, { damping: 24, stiffness: 110 }) : 0;
         const fan = sp(f, FAN + i * 3, { damping: 20, stiffness: 100 });
+        const into = lerp(f, LAP + 8 + i * 4, LAP + 34 + i * 4, 0, 1, Easing.bezier(0.55, 0, 0.75, 0.2));
         // [x, y, z, rotY, scale, opacity]
         let v = mix3([1500, 0, -200, -35, 1, 0], [0, 0, 0, 0, 1, 1], enter);
         v = mix3(v, [-260, -30, -700, 18, 1, 0], exit);
         v = mix3(v, [(i - 2) * 352, 70, 0, (i - 2) * -6, 0.22, 1], fan);
+        v = mix3(v, [(i - 2) * 30, -90, 0, 0, 0.04, 0], into);
         const local = Math.max(0, Math.min(f - st, 70));
         return (
-          <div key={name} style={{ position: 'absolute', left: 210, top: 100, width: 1500, height: 880, transform: `translate3d(${v[0]}px, ${v[1]}px, ${v[2]}px) rotateY(${v[3]}deg) scale(${v[4]})`, opacity: v[5], transformOrigin: '50% 50%', zIndex: i }}>
+          <div key={name} style={{ position: 'absolute', left: 210, top: 100, width: 1500, height: 880, transform: `translate3d(${v[0]}px, ${v[1]}px, ${v[2]}px) rotateY(${v[3]}deg) scale(${v[4]})`, opacity: v[5] * (1 - into * 0.3), transformOrigin: '50% 50%', zIndex: 20 + i }}>
             <UI f={local} />
-            <div style={{ position: 'absolute', left: 0, right: 0, top: 900, textAlign: 'center', font: `500 96px ${SANS}`, color: C.text, opacity: fan }}>{name}</div>
+            <div style={{ position: 'absolute', left: 0, right: 0, top: 900, textAlign: 'center', font: `500 96px ${SANS}`, color: C.text, opacity: fan * (1 - lerp(f, LAP, LAP + 10, 0, 1)) }}>{name}</div>
           </div>
         );
       })}
-      <div style={{ position: 'absolute', top: 210, width: '100%', display: 'flex', justifyContent: 'center' }}>{f > FAN + 8 && <Words text="Every agent. One Mac." size={96} start={FAN + 10} accent={['One']} />}</div>
+      <div style={{ position: 'absolute', top: 210, width: '100%', display: 'flex', justifyContent: 'center', zIndex: 30 }}>{f > FAN + 8 && <Words text="Every agent. One Mac." size={96} start={FAN + 10} accent={['One']} out={LAP - 4} />}</div>
     </AbsoluteFill>
   );
 };
@@ -686,6 +685,40 @@ const BookingPage = ({ f, K }) => {
   );
 };
 
+// Laptop screen before the agent starts: Open Use flips on as the agents land. f is negative (counts up to 0).
+const ON_AT = -58;
+const OpenUseHome = ({ f }) => {
+  const on = f < ON_AT ? 0 : pop(f, ON_AT);
+  const ids = ['openai', 'claude', 'devin', 'capy', 'openai'];
+  return (
+    <AbsoluteFill style={{ background: WALL }}>
+      <div style={{ position: 'absolute', left: 0, right: 0, top: 0, height: 30, background: 'rgba(12,16,40,.35)', display: 'flex', alignItems: 'center', gap: 22, padding: '0 18px', font: `500 15px ${APPLE}`, color: '#fff' }}>
+        <span style={{ fontSize: 17 }}></span><b>Open Use</b><span>File</span><span>Edit</span><span>Window</span>
+        <span style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 8 }}><OUMark size={12} />Fri 6:41 PM</span>
+      </div>
+      <div style={{ position: 'absolute', left: DOCK_X0 - 10, top: DOCK_Y - 10, width: DOCK.length * 74 + 10, height: 84, borderRadius: 26, background: 'rgba(255,255,255,.18)', boxShadow: 'inset 0 0 0 1px rgba(255,255,255,.28)', display: 'flex', alignItems: 'center', gap: 10, padding: '0 10px' }}>
+        {DOCK.map((k) => <div key={k} style={{ position: 'relative' }}><DockIcon kind={k} />{k === 'openuse' && <i style={{ position: 'absolute', left: 29, bottom: -9, width: 5, height: 5, borderRadius: 3, background: 'rgba(255,255,255,.85)' }} />}</div>)}
+      </div>
+      <div style={{ position: 'absolute', left: 400, top: 230, width: 800, height: 470, borderRadius: 22, background: '#0e1015', boxShadow: `0 0 0 1px ${on > 0.5 ? 'rgba(129,150,255,.7)' : 'rgba(255,255,255,.14)'}, 0 40px 100px rgba(0,0,0,.6), 0 0 ${120 * on}px rgba(61,92,255,${0.5 * on})` }}>
+        {['#ff5f57', '#febc2e', '#28c840'].map((c, i) => <i key={c} style={{ position: 'absolute', left: 20 + i * 20, top: 20, width: 12, height: 12, borderRadius: 6, background: c }} />)}
+        <div style={{ position: 'absolute', left: 0, right: 0, top: 86, display: 'flex', justifyContent: 'center' }}><Switch on={Math.min(1, Math.max(0, on))} w={240} h={130} /></div>
+        <div style={{ position: 'absolute', left: 0, right: 0, top: 250, textAlign: 'center', font: `600 54px ${SANS}`, letterSpacing: '-0.04em', color: '#f4f6fb' }}>Open Use</div>
+        <div style={{ position: 'absolute', left: 0, right: 0, top: 350, display: 'flex', justifyContent: 'center', gap: 18 }}>
+          {ids.map((id, i) => {
+            const p = f < ON_AT + 6 + i * 4 ? 0 : pop(f, ON_AT + 6 + i * 4);
+            return (
+              <div key={i} style={{ position: 'relative', opacity: 0.25 + 0.75 * Math.min(1, p), transform: `scale(${0.9 + 0.1 * Math.min(1, p)})` }}>
+                {i === 4 ? <div style={{ width: 56, height: 56, borderRadius: 15, background: '#f2f2f2', display: 'grid', placeItems: 'center' }}><Logo name="openai" size={30} color="#111" /></div> : <AgentMark id={id} size={56} radius={15} />}
+                <i style={{ position: 'absolute', right: -3, top: -3, width: 14, height: 14, borderRadius: 7, background: '#4ade80', boxShadow: '0 0 0 3px #0e1015', opacity: Math.min(1, p) }} />
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </AbsoluteFill>
+  );
+};
+
 const MSG = 'Booked Bellwether for Friday at 7! Table for 2 🎉';
 const ScreenContent = ({ f }) => {
   // timeline (local to laptop scene)
@@ -718,11 +751,12 @@ const ScreenContent = ({ f }) => {
         {DOCK.map((k) => <div key={k} style={{ transform: `translateY(${k === 'messages' ? -bounce : 0}px)`, position: 'relative' }}><DockIcon kind={k} />{(k === 'safari' || (k === 'messages' && f >= MS.open)) && <i style={{ position: 'absolute', left: 29, bottom: -9, width: 5, height: 5, borderRadius: 3, background: 'rgba(255,255,255,.85)' }} />}</div>)}
       </div>
       {/* safari window */}
-      <div style={{ position: 'absolute', left: win.x, top: win.y, width: win.w, height: chromeH + pageH, borderRadius: 12 * fs, overflow: 'hidden', boxShadow: fs ? `0 30px 80px rgba(0,0,0,${0.5 * fs}), 0 0 0 0.5px rgba(0,0,0,.5)` : 'none', background: '#fff' }}>
+      <div style={{ position: 'absolute', left: win.x, top: win.y, width: win.w, height: 1000 * (1 - fs) + (chromeH + pageH) * fs, borderRadius: 12 * fs, overflow: 'hidden', boxShadow: fs ? `0 30px 80px rgba(0,0,0,${0.5 * fs}), 0 0 0 0.5px rgba(0,0,0,.5)` : 'none', background: '#fff' }}>
         <div style={{ height: chromeH, background: '#f6f6f6', borderBottom: '1px solid #ddd', display: 'flex', alignItems: 'center', gap: 10, padding: '0 16px' }}>
           {['#ff5f57', '#febc2e', '#28c840'].map((c) => <i key={c} style={{ width: 12, height: 12, borderRadius: 6, background: c, display: 'block', opacity: fs }} />)}
           <div style={{ margin: '0 auto', width: '46%', height: 32, borderRadius: 9, background: '#e9e9ea', font: `400 14px/32px ${APPLE}`, color: '#333', textAlign: 'center' }}>🔒 bellwether.example</div>
         </div>
+        <div style={{ position: 'absolute', left: 0, top: chromeH, bottom: 0, width: 640 * pageScale, background: '#0b0d12' }} />
         <div style={{ position: 'absolute', left: 0, top: chromeH, width: 1560, height: 852, transform: `scale(${pageScale})`, transformOrigin: '0 0' }}><BookingPage f={f} K={K} /></div>
       </div>
       {/* messages window */}
@@ -746,7 +780,8 @@ const ScreenContent = ({ f }) => {
           <div style={{ position: 'absolute', left: 280, right: 20, bottom: 16, height: 38, borderRadius: 19, boxShadow: f >= MS.input && f < MS.send ? 'inset 0 0 0 2px #0a84ff' : 'inset 0 0 0 1px #d4d4d8', font: `400 16px/38px ${APPLE}`, padding: '0 16px', color: typed && f < MS.send ? '#111' : '#a1a1a6', whiteSpace: 'nowrap', overflow: 'hidden' }}>{f < MS.send && typed ? typed : 'iMessage'}</div>
         </div>
       )}
-      <Cursor x={cur[0]} y={cur[1]} tag="Devin" press={pressAt(f, [K.fri, K.time, K.two, K.name, K.btn, 244, MS.input])} />
+      {f > 2 && <Cursor x={cur[0]} y={cur[1]} tag="Devin" press={pressAt(f, [K.fri, K.time, K.two, K.name, K.btn, 244, MS.input])} />}
+      {f < 0 && <AbsoluteFill style={{ opacity: lerp(f, -10, 0, 1, 0, Easing.linear), transform: `scale(${lerp(f, -10, 0, 1, 1.06)})` }}><OpenUseHome f={f} /></AbsoluteFill>}
     </div>
   );
 };
@@ -756,14 +791,18 @@ const ScreenContent = ({ f }) => {
 // ======================================================================
 const KEY_ROWS = [[14, 0.55], [14, 1], [14, 1], [13, 1], [12, 1], [9, 1]];
 const MacBook = ({ f, rotY, rotX }) => {
-  const LW = 1460, LH = 940, BEZ = 18, TOP = 24, BD = 980, TH = 22;
+  const LW = 1460, LH = 940, BEZ = 18, TOP = 24, BD = 980, TH = 38, LT = 16;
+  const EDGE = (t) => `rgb(${Math.round(74 - 36 * t)},${Math.round(75 - 36 * t)},${Math.round(80 - 37 * t)})`;
   const sw = LW - BEZ * 2, sh = LH - TOP - BEZ, sc = sw / 1600;
   return (
     <div style={{ position: 'absolute', left: 960 - LW / 2, top: 120, width: LW, height: LH, transformStyle: 'preserve-3d', transform: `rotateX(${rotX}deg) rotateY(${rotY}deg)`, transformOrigin: `50% 100%` }}>
       {/* lid back (aluminum) */}
-      <div style={{ position: 'absolute', inset: 0, borderRadius: '30px 30px 14px 14px', background: 'linear-gradient(160deg,#3b3c41,#1f2023 60%,#141518)', transform: 'translateZ(-9px)', transformOrigin: '50% 100%' }} />
-      {/* lid rim layers for thickness */}
-      {[-7, -5, -3, -1].map((z) => <div key={z} style={{ position: 'absolute', inset: 0, borderRadius: '30px 30px 14px 14px', background: '#2a2b2f', transform: `translateZ(${z}px)` }} />)}
+      <div style={{ position: 'absolute', inset: 0, borderRadius: '30px 30px 14px 14px', background: 'linear-gradient(160deg,#3b3c41,#1f2023 60%,#141518)', transform: `translateZ(-${LT}px)` }} />
+      {/* lid edge: dense rounded slices (corners) + flat side walls (straight runs) */}
+      {Array.from({ length: LT - 1 }).map((_, i) => <div key={i} style={{ position: 'absolute', inset: 0, borderRadius: '30px 30px 14px 14px', background: EDGE(i / LT), transform: `translateZ(${-(i + 1)}px)` }} />)}
+      <div style={{ position: 'absolute', left: 0, top: 30, width: LT, height: LH - 44, background: 'linear-gradient(90deg,#55565c,#2a2b2f)', transformOrigin: '0 50%', transform: 'rotateY(90deg)' }} />
+      <div style={{ position: 'absolute', left: LW, top: 30, width: LT, height: LH - 44, background: 'linear-gradient(90deg,#55565c,#2a2b2f)', transformOrigin: '0 50%', transform: 'rotateY(90deg)' }} />
+      <div style={{ position: 'absolute', left: 30, top: 0, width: LW - 60, height: LT, background: 'linear-gradient(180deg,#5a5b61,#2a2b2f)', transformOrigin: '50% 0', transform: 'rotateX(-90deg)' }} />
       {/* lid front: bezel + screen */}
       <div style={{ position: 'absolute', inset: 0, borderRadius: '30px 30px 14px 14px', background: '#050506', boxShadow: 'inset 0 0 0 2px #3a3b40, inset 0 0 0 3px #0a0a0b' }}>
         <div style={{ position: 'absolute', left: BEZ, top: TOP, width: sw, height: sh, borderRadius: '12px 12px 4px 4px', overflow: 'hidden', background: '#000' }}>
@@ -794,8 +833,11 @@ const MacBook = ({ f, rotY, rotX }) => {
           {/* trackpad */}
           <div style={{ position: 'absolute', left: '50%', marginLeft: -340, top: 590, width: 680, height: 340, borderRadius: 18, background: 'linear-gradient(180deg,#2b2c30,#232427)', boxShadow: 'inset 0 0 0 1.5px #3a3b40, inset 0 2px 0 rgba(255,255,255,.05)' }} />
         </div>
-        {/* front edge thickness */}
-        <div style={{ position: 'absolute', left: 30, right: 30, top: BD - 1, height: TH, transformOrigin: '50% 0', transform: 'rotateX(-90deg)', background: 'linear-gradient(180deg,#45464b,#1a1b1e)', borderRadius: '0 0 12px 12px' }}>
+        {/* base thickness: rounded slices for the corners, flat walls for the long sides, dark bottom */}
+        {Array.from({ length: TH }).map((_, i) => <div key={i} style={{ position: 'absolute', inset: 0, borderRadius: '10px 10px 34px 34px', background: EDGE(i / TH), transform: `translateZ(${-(i + 1)}px)` }} />)}
+        <div style={{ position: 'absolute', inset: 0, borderRadius: '10px 10px 34px 34px', background: '#0d0e10', transform: `translateZ(-${TH + 1}px)` }} />
+        {[0, LW + 40].map((x) => <div key={x} style={{ position: 'absolute', left: x, top: 10, width: TH, height: BD - 44, background: 'linear-gradient(90deg,#4a4b50,#1c1d20)', transformOrigin: '0 50%', transform: 'rotateY(90deg)' }} />)}
+        <div style={{ position: 'absolute', left: 34, right: 34, top: BD, height: TH, transformOrigin: '50% 0', transform: 'rotateX(-90deg)', background: 'linear-gradient(180deg,#4a4b50,#1a1b1e)' }}>
           <div style={{ position: 'absolute', left: '50%', marginLeft: -60, top: 0, width: 120, height: 6, borderRadius: '0 0 8px 8px', background: '#141518' }} />
         </div>
       </div>
@@ -803,44 +845,78 @@ const MacBook = ({ f, rotY, rotX }) => {
   );
 };
 
-const LaptopScene = () => {
-  const f = useCurrentFrame();
-  // camera: start inside the screen, pull out at ~112 to a 3/4 view, slow drift after
-  const out = lerp(f, 108, 168, 0, 1, Easing.bezier(0.65, 0, 0.2, 1));
-  const rotY = -2 + -22 * out + Math.sin(f / 90) * 1.2 * out;
-  const rotX = 8 + 6 * out;
-  const S = 2.05 + (0.72 - 2.05) * out + lerp(f, 168, 350, 0, 0.07, Easing.linear);
-  const ty = -140 + (150) * out; // center the screen when zoomed in
-  const tx = 0 + 40 * out;
-  const capP = sp(f, 4);
-  const caption = f < 104 ? 'Booking in your browser' : f < 200 ? 'Booked. Now leaving the browser' : f < 298 ? 'Texting Sam in Messages' : 'Done. Sam knows.';
+// eased keyframes over arrays: keys = [[frame, [values...]], ...]
+function keys(f, ks) {
+  if (f <= ks[0][0]) return ks[0][1];
+  for (let i = 1; i < ks.length; i++) {
+    const [f1, v1] = ks[i], [f0, v0] = ks[i - 1];
+    if (f <= f1) { const t = IO((f - f0) / Math.max(1, f1 - f0)); return v0.map((v, j) => v + (v1[j] - v) * t); }
+  }
+  return ks[ks.length - 1][1];
+}
+
+// laptop-local timeline (L = 0 when the laptop starts rising)
+const SCR = 92;          // L where the agent starts working (screen frame 0)
+const LAP_LEN = 470;     // laptop part length
+const LaptopLayer = ({ L }) => {
+  const sf = L - SCR;
+  // camera [scale, rotY, rotX, tx, ty]
+  const [S, rotY, rotX, tx, ty] = keys(L, [
+    [0, [0.6, -26, 16, 0, 40]],
+    [52, [0.6, -26, 16, 0, 40]],
+    [104, [0.74, -14, 11, 10, 70]],    // working distance: whole lid in frame, screen readable
+    [SCR + 160, [0.76, -12, 11, 10, 70]],
+    [SCR + 205, [0.76, -20, 12, 30, 40]], // de-fullscreen: ease back so the desktop reads
+    [SCR + 330, [0.78, -18, 12, 30, 36]],
+    [LAP_LEN, [0.52, -30, 20, 0, 70]],
+  ]);
+  const rise = sp(L, 0, { damping: 24, stiffness: 70 });
+  const fadeOut = lerp(L, LAP_LEN - 34, LAP_LEN - 4, 1, 0, Easing.linear);
+  const glow = lerp(L, 30, 70, 0, 1);
+  const pillP = sp(L, SCR + 4) * fadeOut;
+  const app = sf < 200 ? 'safari' : 'messages';
+  const drift = Math.sin(L / 90) * 1.2;
   return (
-    <AbsoluteFill style={{ overflow: 'hidden' }}>
-      <div style={{ position: 'absolute', left: 960 - 900, top: 760, width: 1800, height: 500, borderRadius: '50%', background: `radial-gradient(closest-side, rgba(61,92,255,${0.22 * out}), transparent)` }} />
-      <AbsoluteFill style={{ perspective: 2600, perspectiveOrigin: '50% 40%', transform: `translate(${tx}px, ${ty}px) scale(${S})`, transformOrigin: '50% 50%' }}>
+    <AbsoluteFill style={{ overflow: 'hidden', opacity: fadeOut }}>
+      <div style={{ position: 'absolute', left: 960 - 900, top: 760, width: 1800, height: 500, borderRadius: '50%', background: `radial-gradient(closest-side, rgba(61,92,255,${0.22 * glow}), transparent)` }} />
+      <AbsoluteFill style={{ perspective: 2600, perspectiveOrigin: '50% 40%', transform: `translate(${tx}px, ${ty + (1 - rise) * 900}px) scale(${S})`, transformOrigin: '50% 50%' }}>
         <div style={{ position: 'absolute', inset: 0, transformStyle: 'preserve-3d', transform: 'translateY(-60px)' }}>
-          <MacBook f={f} rotY={rotY} rotX={rotX} />
+          <MacBook f={sf} rotY={rotY + drift} rotX={rotX} />
         </div>
       </AbsoluteFill>
-      <div style={{ position: 'absolute', left: '50%', top: 44, transform: `translateX(-50%) translateY(${(1 - capP) * -30}px)`, opacity: capP, display: 'flex', alignItems: 'center', gap: 14, padding: '14px 24px 14px 16px', borderRadius: 999, background: 'rgba(14,16,21,.92)', boxShadow: `0 0 0 1px ${C.line2}, 0 20px 50px rgba(0,0,0,.5)`, font: `500 22px ${SANS}`, color: C.text, whiteSpace: 'nowrap', zIndex: 10 }}>
-        <AgentMark id="devin" size={32} radius={9} />Devin<span style={{ color: C.faint, font: `500 16px ${MONO}` }}>☁ remote</span><span style={{ color: C.mute }}>{caption}</span>
-        <span style={{ font: `500 16px ${MONO}`, color: C.faint, paddingLeft: 14, borderLeft: `1px solid ${C.line2}` }}>⌘⇧esc to stop</span>
+      <div style={{ position: 'absolute', left: '50%', top: 34, transform: `translateX(-50%) translateY(${(1 - pillP) * -30}px)`, opacity: pillP, display: 'flex', alignItems: 'center', gap: 14, padding: '12px 14px 12px 14px', borderRadius: 999, background: 'rgba(14,16,21,.92)', boxShadow: `0 0 0 1px ${C.line2}, 0 20px 50px rgba(0,0,0,.5)`, font: `500 22px ${SANS}`, color: C.text, whiteSpace: 'nowrap', zIndex: 10 }}>
+        <AgentMark id="devin" size={32} radius={9} />Devin<span style={{ color: C.faint, font: `500 16px ${MONO}` }}>☁ remote</span>
+        <span style={{ width: 8, height: 8, borderRadius: 4, background: C.accHi, boxShadow: `0 0 ${10 + 6 * Math.sin(L / 4)}px ${C.acc}` }} />
+        <div style={{ transform: 'scale(.5)', margin: -16 }}><DockIcon kind={app} /></div>
       </div>
     </AbsoluteFill>
   );
 };
 
+const StoryScene = () => {
+  const f = useCurrentFrame();
+  const L = f - LAP;
+  return (
+    <AbsoluteFill>
+      {L > -2 && <LaptopLayer L={Math.max(0, L)} />}
+      <ReplicaLayer f={f} />
+    </AbsoluteFill>
+  );
+};
+
+const STORY_LEN = LAP + LAP_LEN;
 const SCENES = [
-  [0, 92, Intro], [90, 270, ReplicaScene], [356, 120, AppScene], [472, 130, RemoteScene], [598, 350, LaptopScene],
-  [944, 94, AgentsScene], [1034, 94, KillScene], [1126, 100, EndScene],
+  // [from, dur, Scene, inF, outF]
+  [0, 96, Intro, 10, 1], [84, STORY_LEN, StoryScene, 1, 1], [84 + STORY_LEN - 30, 110, EndScene, 16, 1],
 ];
+export const DURATION = 84 + STORY_LEN - 30 + 110;
 
 export const Demo = () => (
   <AbsoluteFill style={{ background: C.bg, fontFamily: SANS }}>
     <Backdrop />
     {SCENES.map(([from, dur, S], i) => (
       <Sequence key={i} from={from} durationInFrames={dur}>
-        <Fade dur={dur} outF={i === SCENES.length - 1 ? 1 : 10} zoomOut={i === SCENES.length - 1 ? 1 : 1.04}><S /></Fade>
+        <Fade dur={dur} inF={SCENES[i][3]} outF={SCENES[i][4]} zoomOut={1}><S /></Fade>
       </Sequence>
     ))}
   </AbsoluteFill>
