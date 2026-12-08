@@ -10,7 +10,8 @@
     "start": "npm run native && npm run sync && electron .",
     "dist": "npm run native && npm run sync && electron-builder --mac --dir",
     "icon": "electron scripts/render-icon.js",
-    "sync": "mkdir -p src/relay && cp ../server/src/*.js src/relay/"
+    "sync": "mkdir -p src/relay && cp ../server/src/*.js src/relay/",
+    "release": "scripts/release.sh"
   },
   "license": "MIT",
   "dependencies": {
@@ -28,11 +29,17 @@
       "category": "public.app-category.developer-tools",
       "icon": "build/icon.icns",
       "target": "dir",
-      "identity": null,
+      "identity": "Myles Iyabor-David (6PG9CR3SRN)",
       "extendInfo": {
         "NSAppleEventsUsageDescription": "Open Use lets agents you approve operate apps on this Mac.",
-        "LSUIElement": false
-      }
+        "LSUIElement": false,
+        "NSScreenCaptureUsageDescription": "Open Use shows agents your screen while Use is on."
+      },
+      "hardenedRuntime": true,
+      "gatekeeperAssess": false,
+      "entitlements": "build/entitlements.mac.plist",
+      "entitlementsInherit": "build/entitlements.mac.plist",
+      "notarize": false
     },
     "files": [
       "src/**/*",
