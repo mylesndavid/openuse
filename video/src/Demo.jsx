@@ -604,32 +604,191 @@ const CodexUI = ({ f }) => {
   );
 };
 
+// ======================================================================
+// Swarm: the agent apps multiply into a wall of live mini windows
+// ======================================================================
+const ICONS = {
+  codex: ['codex.svg', '#fff', 0.14], chatgpt: ['chatgpt.svg', '#fff', 0.16], claude: ['claude.png', '#d97757', 0], devin: ['devin.png', '#000', 0],
+  cursor: ['cursor.svg', '#f4f4f0', 0], perplexity: ['perplexity.svg', '#000', 0], replit: ['replit.png', '#fff', 0.1], lovable: ['lovable.png', '#fff', 0],
+  bolt: ['bolt.svg', '#000', 0], v0: ['v0.png', '#000', 0], manus: ['manus.png', '#fff', 0], grok: ['grok.png', '#000', 0], cline: ['cline.svg', '#fff', 0.14],
+  kilo: ['kilo.png', '#000', 0], amp: ['amp.svg', '#0f1a14', 0], factory: ['factory.svg', '#000', 0], augment: ['augment.svg', '#fff', 0.12], kiro: ['kiro.svg', '#7c3aed', 0],
+  jules: ['jules.svg', '#fff', 0.1], warp: ['warp.png', '#000', 0], zed: ['zed.png', '#fff', 0.14], openhands: ['openhands.svg', '#000', 0], opencode: ['opencode.png', '#000', 0],
+  trae: ['trae.png', '#000', 0], deepseek: ['deepseek.png', '#fff', 0.1], genspark: ['genspark.png', '#000', 0], lindy: ['lindy.png', '#fdf6ec', 0], n8n: ['n8n.png', '#fff', 0],
+};
+const AgentIcon = ({ id, size = 20 }) => {
+  const r = size * 0.24;
+  if (id === 'capy') return <AgentMark id="capy" size={size} radius={r} />;
+  if (id === 'gemini') return <div style={{ width: size, height: size, borderRadius: r, background: '#fff', display: 'grid', placeItems: 'center', flex: 'none' }}><Logo name="googlegemini" size={size * 0.66} color="#4285f4" /></div>;
+  if (id === 'copilot') return <div style={{ width: size, height: size, borderRadius: r, background: '#000', display: 'grid', placeItems: 'center', flex: 'none' }}><Logo name="githubcopilot" size={size * 0.66} color="#fff" /></div>;
+  if (id === 'windsurf') return <div style={{ width: size, height: size, borderRadius: r, background: '#0b100f', display: 'grid', placeItems: 'center', flex: 'none' }}><Logo name="windsurf" size={size * 0.66} color="#fff" /></div>;
+  const [file, bg, pad] = ICONS[id];
+  return <div style={{ width: size, height: size, borderRadius: r, background: bg, overflow: 'hidden', flex: 'none', padding: size * pad, boxSizing: 'border-box', boxShadow: 'inset 0 0 0 0.5px rgba(127,127,127,.35)' }}><Img src={staticFile('agents/' + file)} style={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block' }} /></div>;
+};
+
+// [id, name, kind, theme] kind: web | term | ide | slack | phone
+const SWARM = [
+  ['codex', 'Codex', 'web', 'dark'], ['chatgpt', 'ChatGPT', 'phone', 'light'], ['claude', 'Claude Code', 'term', 'claude'], ['devin', 'Devin', 'slack', 'light'],
+  ['capy', 'Capy', 'web', 'light'], ['cursor', 'Cursor', 'ide', 'dark'], ['gemini', 'Gemini', 'web', 'light'], ['copilot', 'GitHub Copilot', 'ide', 'vscode'],
+  ['windsurf', 'Windsurf', 'ide', 'dark'], ['perplexity', 'Comet', 'web', 'dark'], ['replit', 'Replit', 'web', 'dark'], ['lovable', 'Lovable', 'web', 'light'],
+  ['bolt', 'Bolt', 'web', 'dark'], ['v0', 'v0', 'web', 'dark'], ['manus', 'Manus', 'web', 'light'], ['grok', 'Grok', 'phone', 'dark'],
+  ['cline', 'Cline', 'ide', 'vscode'], ['kilo', 'Kilo Code', 'ide', 'vscode'], ['amp', 'Amp', 'term', 'dark'], ['factory', 'Droid', 'term', 'dark'],
+  ['augment', 'Augment', 'ide', 'vscode'], ['kiro', 'Kiro', 'ide', 'dark'], ['jules', 'Jules', 'web', 'light'], ['warp', 'Warp', 'term', 'dark'],
+  ['zed', 'Zed', 'ide', 'light'], ['openhands', 'OpenHands', 'web', 'dark'], ['opencode', 'opencode', 'term', 'dark'], ['trae', 'Trae', 'ide', 'dark'],
+  ['deepseek', 'DeepSeek', 'phone', 'light'], ['genspark', 'Genspark', 'web', 'light'], ['lindy', 'Lindy', 'slack', 'light'], ['n8n', 'n8n', 'web', 'dark'],
+];
+const TOOLS = ['screenshot()', 'click(1016, 222)', 'click(1016, 364)', 'type("Alex Kim")', 'click("Reserve")', 'open_app("Messages")', 'type("Booked…")', 'press("return")'];
+const Bars = ({ n, color, w = [0.9, 0.7, 0.8, 0.55, 0.75, 0.6], h = 7, gap = 7 }) => (
+  <div style={{ display: 'flex', flexDirection: 'column', gap }}>{Array.from({ length: n }).map((_, i) => <div key={i} style={{ height: h, width: `${w[i % w.length] * 100}%`, borderRadius: 4, background: color }} />)}</div>
+);
+const ConnPill = ({ dark, small }) => (
+  <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: small ? '3px 8px' : '5px 10px', borderRadius: 99, background: dark ? 'rgba(61,92,255,.18)' : 'rgba(61,92,255,.1)', boxShadow: 'inset 0 0 0 1px rgba(61,92,255,.45)', font: `500 ${small ? 10 : 11}px ${APPLE}`, color: dark ? '#aab6ff' : '#2f49e0', whiteSpace: 'nowrap' }}>
+    <OUMark size={small ? 8 : 9} />Connected to Alex’s Mac
+  </div>
+);
+// one live mini app at 480x300; t = its own clock
+const MiniApp = ({ a, t }) => {
+  const [id, name, kind, theme] = a;
+  const dark = theme !== 'light';
+  const bg = { dark: '#141416', light: '#ffffff', claude: '#1a1915', vscode: '#1e1e1e' }[theme];
+  const fg = dark ? '#ececec' : '#18181b', sub = dark ? 'rgba(255,255,255,.14)' : 'rgba(0,0,0,.09)', mute = dark ? '#8b8b90' : '#71717a';
+  const typed = PROMPT.slice(0, Math.floor(Math.max(0, Math.min(1, t / 26)) * PROMPT.length));
+  const steps = Math.max(0, Math.min(TOOLS.length, Math.floor((t - 30) / 9)));
+  const conn = t > 28;
+  const bar = (
+    <div style={{ height: 34, display: 'flex', alignItems: 'center', gap: 6, padding: '0 10px', borderBottom: `1px solid ${sub}`, background: dark ? 'rgba(255,255,255,.03)' : '#f6f6f7', font: `600 14px ${APPLE}`, color: fg }}>
+      {['#ff5f57', '#febc2e', '#28c840'].map((c) => <i key={c} style={{ width: 8, height: 8, borderRadius: 4, background: c, display: 'block' }} />)}
+      <div style={{ marginLeft: 8, display: 'flex', alignItems: 'center', gap: 7 }}><AgentIcon id={id} size={22} />{name}</div>
+    </div>
+  );
+  let body = null;
+  if (kind === 'term') {
+    const acc = theme === 'claude' ? '#d97757' : '#8196ff';
+    body = (
+      <div style={{ padding: '12px 14px', font: `400 11.5px/1.65 ${MONO}`, color: fg }}>
+        <div style={{ color: acc }}>{'>'} <span style={{ color: fg }}>{typed}</span>{t < 28 && <span style={{ background: fg, opacity: t % 10 < 5 ? 1 : 0 }}>&nbsp;</span>}</div>
+        {conn && <div style={{ color: mute, margin: '4px 0' }}>● open-use · <span style={{ color: '#4ade80' }}>connected</span> to Alex’s MacBook Pro</div>}
+        {TOOLS.slice(0, steps).map((s, i) => <div key={i}><span style={{ color: acc }}>⏺</span> open_use.<span style={{ color: '#e5c07b' }}>{s}</span></div>)}
+      </div>
+    );
+  } else if (kind === 'ide') {
+    const side = theme === 'vscode' ? '#252526' : dark ? '#0f0f11' : '#f3f3f4';
+    body = (
+      <div style={{ position: 'absolute', inset: '34px 0 0 0', display: 'flex' }}>
+        <div style={{ width: 70, background: side, padding: 10, borderRight: `1px solid ${sub}` }}><Bars n={9} color={sub} h={5} gap={8} /></div>
+        <div style={{ flex: 1, padding: 12 }}>{[0.6, 0.85, 0.4, 0.7, 0.9, 0.5, 0.65, 0.8, 0.35, 0.6].map((w, i) => <div key={i} style={{ display: 'flex', gap: 5, marginBottom: 7 }}><div style={{ width: 10, height: 6, borderRadius: 3, background: sub }} /><div style={{ height: 6, width: `${w * 50}%`, borderRadius: 3, background: ['#c678dd', '#61afef', '#98c379', '#e5c07b'][i % 4], opacity: dark ? 0.7 : 0.55 }} /><div style={{ height: 6, width: `${(1 - w) * 30}%`, borderRadius: 3, background: sub }} /></div>)}</div>
+        <div style={{ width: 190, background: side, borderLeft: `1px solid ${sub}`, padding: 10, font: `400 10.5px/1.45 ${APPLE}`, color: fg, display: 'flex', flexDirection: 'column', gap: 7 }}>
+          <div style={{ padding: '6px 8px', borderRadius: 7, background: dark ? 'rgba(255,255,255,.07)' : '#fff', boxShadow: `inset 0 0 0 1px ${sub}` }}>{typed || ' '}</div>
+          {conn && <ConnPill dark={dark} small />}
+          {TOOLS.slice(0, Math.min(steps, 5)).map((s, i) => <div key={i} style={{ font: `400 9.5px ${MONO}`, color: mute }}>✓ open_use.{s}</div>)}
+        </div>
+      </div>
+    );
+  } else if (kind === 'slack') {
+    body = (
+      <div style={{ position: 'absolute', inset: '34px 0 0 0', display: 'flex' }}>
+        <div style={{ width: 100, background: '#3f0e40', padding: '10px 8px', font: `500 10px ${APPLE}`, color: 'rgba(255,255,255,.75)', display: 'flex', flexDirection: 'column', gap: 6 }}>{['# general', '# dinner', '# eng', '# design'].map((c, i) => <div key={c} style={{ padding: '3px 5px', borderRadius: 4, background: i === 1 ? '#1164a3' : 'none', color: i === 1 ? '#fff' : undefined }}>{c}</div>)}</div>
+        <div style={{ flex: 1, padding: 12, font: `400 11px/1.45 ${APPLE}`, color: '#1d1c1d', display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <div style={{ display: 'flex', gap: 8 }}><div style={{ width: 24, height: 24, borderRadius: 6, background: '#e8912d', flex: 'none' }} /><div><b>Alex</b><div><span style={{ color: '#1264a3', background: '#e8f5fa' }}>@{name}</span> {typed}</div></div></div>
+          {conn && <div style={{ display: 'flex', gap: 8 }}><AgentIcon id={id} size={24} /><div><b>{name}</b> <span style={{ fontSize: 9, color: '#616061', background: '#eee', padding: '0 3px', borderRadius: 3 }}>APP</span><div style={{ marginTop: 3 }}><ConnPill small /></div>{steps > 2 && <div style={{ marginTop: 4, color: '#616061' }}>On it: booking now… ({steps}/8)</div>}</div></div>}
+        </div>
+      </div>
+    );
+  } else if (kind === 'phone') {
+    return (
+      <div style={{ width: 480, height: 300, borderRadius: 14, overflow: 'hidden', background: dark ? 'linear-gradient(160deg,#1b1d24,#0b0c10)' : 'linear-gradient(160deg,#e9ecf5,#cfd6e6)', position: 'relative' }}>
+        <div style={{ position: 'absolute', left: 168, top: 14, width: 144, height: 300, borderRadius: 26, background: '#0a0a0a', padding: 5, boxShadow: '0 20px 40px rgba(0,0,0,.35)' }}>
+          <div style={{ position: 'relative', width: '100%', height: '100%', borderRadius: 21, background: dark ? '#000' : '#fff', overflow: 'hidden', font: `400 8.5px/1.4 ${APPLE}`, color: fg }}>
+            <div style={{ position: 'absolute', left: 48, top: 5, width: 38, height: 11, borderRadius: 6, background: '#000' }} />
+            <div style={{ position: 'absolute', left: 10, top: 24, display: 'flex', alignItems: 'center', gap: 5, font: `600 9px ${APPLE}` }}><AgentIcon id={id} size={13} />{name}</div>
+            <div style={{ position: 'absolute', right: 8, left: 26, top: 50, padding: '5px 7px', borderRadius: 10, background: dark ? '#2a2a2e' : '#f0f0f2' }}>{typed || ' '}</div>
+            {conn && <div style={{ position: 'absolute', left: 8, top: 104, transform: 'scale(.78)', transformOrigin: '0 0' }}><ConnPill dark={dark} small /></div>}
+            {steps > 1 && <div style={{ position: 'absolute', left: 10, right: 20, top: 128 }}><Bars n={Math.min(4, steps - 1)} color={dark ? 'rgba(255,255,255,.18)' : 'rgba(0,0,0,.12)'} h={5} gap={6} /></div>}
+          </div>
+        </div>
+      </div>
+    );
+  } else {
+    body = (
+      <div style={{ position: 'absolute', inset: '34px 0 0 0', font: `400 12px/1.45 ${APPLE}`, color: fg }}>
+        <div style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: 92, borderRight: `1px solid ${sub}`, padding: 10 }}><Bars n={7} color={sub} h={6} gap={10} /></div>
+        <div style={{ position: 'absolute', left: 112, right: 18, top: 16, display: 'flex', flexDirection: 'column', gap: 9 }}>
+          <div style={{ alignSelf: 'flex-end', maxWidth: 260, padding: '7px 11px', borderRadius: 13, background: dark ? '#2a2a2e' : '#f1f1f3' }}>{typed || ' '}</div>
+          {conn && <div style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}><AgentIcon id={id} size={20} /><div style={{ display: 'flex', flexDirection: 'column', gap: 6, flex: 1 }}><ConnPill dark={dark} />{TOOLS.slice(0, Math.min(steps, 4)).map((s, i) => <div key={i} style={{ font: `400 10.5px ${MONO}`, color: mute }}>✓ {s}</div>)}</div></div>}
+        </div>
+        <div style={{ position: 'absolute', left: 112, right: 18, bottom: 12, height: 34, borderRadius: 12, boxShadow: `inset 0 0 0 1px ${sub}`, background: dark ? 'rgba(255,255,255,.04)' : '#fff' }}><div style={{ position: 'absolute', right: 6, top: 6, width: 22, height: 22, borderRadius: 11, background: fg }} /></div>
+      </div>
+    );
+  }
+  return <div style={{ position: 'relative', width: 480, height: 300, borderRadius: 14, overflow: 'hidden', background: bg }}>{bar}{body}</div>;
+};
+
+// generations: 1, 2, 4, 8, 16, 32 windows; each new window splits off its parent
+const GENS = [[1, 1, 1.5], [1, 2, 1.25], [2, 2, 0.95], [2, 4, 0.72], [4, 4, 0.56], [4, 8, 0.4]]; // [rows, cols, scale]
+const genOf = (k) => (k === 0 ? 0 : Math.floor(Math.log2(k)) + 1);
+const slotOf = (k, g) => { // children land next to their parent
+  if (g === 0) return 0;
+  const half = 1 << (g - 1);
+  return k < half ? 2 * slotOf(k, g - 1) : 2 * slotOf(k - half, g - 1) + 1;
+};
+const layoutPos = (k, g) => {
+  const [rows, cols, s] = GENS[g], s2 = slotOf(k, g), r = Math.floor(s2 / cols), c = s2 % cols;
+  const w = 480 * s, h = 300 * s, gx = 22 * Math.max(s, 0.6), gy = 22 * Math.max(s, 0.6);
+  return [960 + (c - (cols - 1) / 2) * (w + gx), 570 + (r - (rows - 1) / 2) * (h + gy), s];
+};
+const SWARM_AT = 196, GEN = 13;
+const SwarmLayer = ({ f }) => {
+  if (f < SWARM_AT - 2) return null;
+  return (
+    <AbsoluteFill>
+      {SWARM.map((a, k) => {
+        const born = genOf(k);
+        const birthF = SWARM_AT + born * GEN;
+        if (f < birthF) return null;
+        // walk generations: position eases from layout(g-1) to layout(g) at each split
+        let pos = born === 0 ? layoutPos(0, 0) : layoutPos(k - (1 << (born - 1)), born - 1); // start on the parent
+        for (let g = born; g < GENS.length; g++) {
+          const p = sp(f, SWARM_AT + g * GEN, { damping: 20, stiffness: 140 });
+          if (p <= 0) break;
+          const to = layoutPos(k, g);
+          pos = pos.map((v, i) => v + (to[i] - v) * p);
+        }
+        const fin = layoutPos(k, GENS.length - 1), dist = Math.hypot(fin[0] - 960, (fin[1] - 570) * 1.6) / 900;
+        const i0 = LAP + 2 + dist * 14, into = lerp(f, i0, i0 + 20, 0, 1, Easing.bezier(0.5, 0, 0.8, 0.3));
+        const x = pos[0] + (975 - pos[0]) * into, y = pos[1] + (430 - pos[1]) * into, s = pos[2] * (1 - into * 0.9);
+        const appear = born === 0 ? lerp(f, SWARM_AT - 2, SWARM_AT + 6, 0, 1) : 1;
+        const t = f - birthF + 24 + ((k * 13) % 30);
+        return (
+          <div key={k} style={{ position: 'absolute', left: 0, top: 0, width: 480, height: 300, transform: `translate(${x - 240}px, ${y - 150}px) scale(${s})`, opacity: appear * (into > 0.8 ? lerp(into, 0.8, 1, 1, 0, Easing.linear) : 1), zIndex: 100 - born, borderRadius: 14, boxShadow: '0 0 0 1px rgba(255,255,255,.1), 0 30px 60px -20px rgba(0,0,0,.8)' }}>
+            <MiniApp a={a} t={t} />
+          </div>
+        );
+      })}
+    </AbsoluteFill>
+  );
+};
+
 const REPLICAS = [[ChatGPTUI, 'ChatGPT'], [ClaudeUI, 'Claude'], [DevinUI, 'Devin'], [CapyUI, 'Capy'], [CodexUI, 'Codex']];
-const STEP = 40, FAN = 206, LAP = 262; // LAP: story frame where the laptop rises and the cards fly into it
+const STEP = 40, LAP = 312; // LAP: story frame where the laptop rises and the cards fly into it
 const ReplicaLayer = ({ f }) => {
   const mix3 = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
-  if (f > LAP + 60) return null;
+  if (f > SWARM_AT + 4) return null;
   return (
     <AbsoluteFill style={{ perspective: 2600 }}>
       {REPLICAS.map(([UI, name], i) => {
         const st = i * STEP;
         const enter = sp(f, st, { damping: 22, stiffness: 120 }), exit = i < REPLICAS.length - 1 ? sp(f, st + STEP + 6, { damping: 24, stiffness: 110 }) : 0;
-        const fan = sp(f, FAN + i * 3, { damping: 20, stiffness: 100 });
-        const into = lerp(f, LAP + 8 + i * 4, LAP + 34 + i * 4, 0, 1, Easing.bezier(0.55, 0, 0.75, 0.2));
+        const shrink = i === REPLICAS.length - 1 ? lerp(f, SWARM_AT - 14, SWARM_AT + 2, 0, 1, IO) : 0;
         // [x, y, z, rotY, scale, opacity]
         let v = mix3([1500, 0, -200, -35, 1, 0], [0, 0, 0, 0, 1, 1], enter);
         v = mix3(v, [-260, -30, -700, 18, 1, 0], exit);
-        v = mix3(v, [(i - 2) * 352, 70, 0, (i - 2) * -6, 0.22, 1], fan);
-        v = mix3(v, [(i - 2) * 30, -90, 0, 0, 0.04, 0], into);
+        v = mix3(v, [0, 30, 0, 0, 0.48, 0], shrink);
         const local = Math.max(0, Math.min(f - st, 70));
         return (
-          <div key={name} style={{ position: 'absolute', left: 210, top: 100, width: 1500, height: 880, transform: `translate3d(${v[0]}px, ${v[1]}px, ${v[2]}px) rotateY(${v[3]}deg) scale(${v[4]})`, opacity: v[5] * (1 - into * 0.3), transformOrigin: '50% 50%', zIndex: 20 + i }}>
+          <div key={name} style={{ position: 'absolute', left: 210, top: 100, width: 1500, height: 880, transform: `translate3d(${v[0]}px, ${v[1]}px, ${v[2]}px) rotateY(${v[3]}deg) scale(${v[4]})`, opacity: v[5], transformOrigin: '50% 50%', zIndex: 20 + i }}>
             <UI f={local} />
-            <div style={{ position: 'absolute', left: 0, right: 0, top: 900, textAlign: 'center', font: `500 96px ${SANS}`, color: C.text, opacity: fan * (1 - lerp(f, LAP, LAP + 10, 0, 1)) }}>{name}</div>
           </div>
         );
       })}
-      <div style={{ position: 'absolute', top: 210, width: '100%', display: 'flex', justifyContent: 'center', zIndex: 30 }}>{f > FAN + 8 && <Words text="Every agent. One Mac." size={96} start={FAN + 10} accent={['One']} out={LAP - 4} />}</div>
     </AbsoluteFill>
   );
 };
@@ -900,6 +1059,7 @@ const StoryScene = () => {
     <AbsoluteFill>
       {L > -2 && <LaptopLayer L={Math.max(0, L)} />}
       <ReplicaLayer f={f} />
+      <SwarmLayer f={f} />
     </AbsoluteFill>
   );
 };
