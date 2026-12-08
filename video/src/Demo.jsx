@@ -7,7 +7,7 @@ import { P } from './icons.js';
 const { fontFamily: SANS } = loadFont('normal', { weights: ['400', '500', '600', '700'] });
 const { fontFamily: MONO } = loadMono('normal', { weights: ['400', '500'] });
 
-export const DURATION = 840;
+export const DURATION = 964;
 const FPS = 30;
 const C = {
   bg: '#06070a', panel: '#0e1015', panel2: '#14171f', line: 'rgba(255,255,255,0.08)', line2: 'rgba(255,255,255,0.14)',
@@ -35,11 +35,19 @@ const Logo = ({ name, size = 64, color }) => (
   <svg width={size} height={size} viewBox="0 0 24 24"><path d={P[name]} fill={color} /></svg>
 );
 
+const MONOGRAM = { devin: ['D', '#9db0ff', '#121a33'], capy: ['C', '#ffb48a', '#2a1a14'] };
+const AgentMark = ({ id, size = 40, radius }) => {
+  const r = radius ?? size * 0.26;
+  if (MONOGRAM[id]) { const [l, fg, bg] = MONOGRAM[id]; return <div style={{ width: size, height: size, borderRadius: r, background: bg, boxShadow: `inset 0 0 0 1px ${fg}44`, display: 'grid', placeItems: 'center', font: `700 ${size * 0.5}px ${SANS}`, color: fg, flex: 'none' }}>{l}</div>; }
+  const col = { claude: '#D97757', openai: '#f4f6fb', cursor: '#f4f6fb', googlegemini: '#8E75B2' }[id];
+  return <div style={{ width: size, height: size, borderRadius: r, background: '#1d2029', display: 'grid', placeItems: 'center', flex: 'none' }}><Logo name={id} size={size * 0.56} color={col} /></div>;
+};
+
 const Backdrop = () => {
   const f = useCurrentFrame();
   let beam = lerp(f, 0, 60, 0, 1);
-  beam *= lerp(f, 680, 686, 1, 0.12, Easing.linear);
-  beam = Math.max(beam, lerp(f, 750, 790, 0.12, 1) * (f > 740 ? 1 : 0));
+  beam *= lerp(f, 802, 808, 1, 0.12, Easing.linear);
+  beam = Math.max(beam, lerp(f, 874, 914, 0.12, 1) * (f > 864 ? 1 : 0));
   const sway = Math.sin(f / 70) * 18;
   return (
     <AbsoluteFill style={{ background: C.bg, overflow: 'hidden' }}>
@@ -109,8 +117,8 @@ const Switch = ({ on, w = 200, h = 110 }) => {
 // ---------- S1: intro
 const Intro = () => (
   <AbsoluteFill style={{ alignItems: 'center', justifyContent: 'center' }}>
-    <Sequence durationInFrames={48} layout="none"><AbsoluteFill style={{ alignItems: 'center', justifyContent: 'center' }}><Words text="Your agents can think." start={4} size={128} out={36} /></AbsoluteFill></Sequence>
-    <Sequence from={44} layout="none"><AbsoluteFill style={{ alignItems: 'center', justifyContent: 'center' }}><Words text="Now let them use your computer." start={0} size={128} accent={['use']} /></AbsoluteFill></Sequence>
+    <Sequence durationInFrames={48} layout="none"><AbsoluteFill style={{ alignItems: 'center', justifyContent: 'center' }}><Words text="Every agent. Anywhere." start={4} size={140} out={36} /></AbsoluteFill></Sequence>
+    <Sequence from={44} layout="none"><AbsoluteFill style={{ alignItems: 'center', justifyContent: 'center' }}><Words text="Can now use your computer." start={0} size={140} accent={['use']} /></AbsoluteFill></Sequence>
   </AbsoluteFill>
 );
 
@@ -137,7 +145,7 @@ const AppScene = () => {
             ))}
           </div>
           <div style={{ position: 'absolute', left: 280, top: 34, font: `600 38px ${SANS}`, letterSpacing: '-0.03em', color: C.text }}>This Mac</div>
-          <div style={{ position: 'absolute', left: 280, top: 86, font: `400 17px ${MONO}`, color: C.faint }}>MacBook Pro · macOS 26</div>
+          <div style={{ position: 'absolute', left: 280, top: 86, font: `400 17px ${MONO}`, color: C.faint }}>Alex’s MacBook Pro · macOS 26</div>
           <div style={{ position: 'absolute', left: 280, top: 136, width: 860, height: 250, borderRadius: 18, background: C.panel2, boxShadow: `0 0 0 ${1 + on}px ${on > 0.5 ? 'rgba(61,92,255,.8)' : C.line}, 0 0 ${80 * on}px rgba(61,92,255,${0.25 * on})` }}>
             <div style={{ position: 'absolute', left: 36, top: 36, font: `500 15px ${MONO}`, letterSpacing: '.1em', color: C.faint }}>USE</div>
             <div style={{ position: 'absolute', left: 36, top: 68, font: `600 64px ${SANS}`, letterSpacing: '-0.04em', color: on > 0.5 ? C.text : C.mute }}>{on > 0.5 ? 'On' : 'Off'}</div>
@@ -145,14 +153,19 @@ const AppScene = () => {
             <div style={{ position: 'absolute', left: 620, top: 70 }}><Switch on={Math.min(1, Math.max(0, on))} /></div>
           </div>
           <div style={{ position: 'absolute', left: 280, top: 420, font: `500 15px ${MONO}`, letterSpacing: '.1em', color: C.faint }}>CONNECTED AGENTS</div>
-          <div style={{ position: 'absolute', left: 280, top: 452, width: 860, height: 72, borderRadius: 14, background: C.panel2, boxShadow: `0 0 0 1px ${C.line}`, display: 'flex', alignItems: 'center', gap: 16, padding: '0 20px', opacity: row, transform: `translateY(${(1 - row) * 20}px)` }}>
-            <div style={{ width: 42, height: 42, borderRadius: 11, background: '#1d2029', display: 'grid', placeItems: 'center' }}><Logo name="claude" size={24} color="#D97757" /></div>
-            <div style={{ font: `500 20px ${SANS}`, color: C.text }}>Claude Code</div>
-            <div style={{ font: `400 16px ${MONO}`, color: C.faint }}>desktop + browser</div>
-            <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 10, font: `500 16px ${MONO}`, color: C.accHi }}>
-              <span style={{ width: 9, height: 9, borderRadius: 5, background: C.accHi, boxShadow: `0 0 ${10 + 6 * Math.sin(f / 4)}px ${C.acc}` }} />connected
-            </div>
-          </div>
+          {[['devin', 'Devin', 'us-east'], ['capy', 'Capy', 'eu-west'], ['openai', 'ChatGPT', 'cloud']].map(([id, n, where], i) => {
+            const r = sp(f, 76 + i * 8);
+            return (
+              <div key={id} style={{ position: 'absolute', left: 280, top: 452 + i * 64, width: 860, height: 56, borderRadius: 13, background: C.panel2, boxShadow: `0 0 0 1px ${C.line}`, display: 'flex', alignItems: 'center', gap: 14, padding: '0 16px', opacity: r, transform: `translateY(${(1 - r) * 18}px)` }}>
+                <AgentMark id={id} size={34} />
+                <div style={{ font: `500 19px ${SANS}`, color: C.text }}>{n}</div>
+                <div style={{ font: `400 15px ${MONO}`, color: C.faint }}>remote · {where}</div>
+                <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 10, font: `500 15px ${MONO}`, color: C.accHi }}>
+                  <span style={{ width: 8, height: 8, borderRadius: 4, background: C.accHi, boxShadow: `0 0 ${10 + 6 * Math.sin(f / 4 + i)}px ${C.acc}` }} />connected
+                </div>
+              </div>
+            );
+          })}
           <Cursor x={cx} y={cy} user press={pressAt(f, [clickF - 2])} />
         </Window>
       </div>
@@ -160,7 +173,68 @@ const AppScene = () => {
   );
 };
 
-// ---------- S3: terminal
+// ---------- S3: remote agents -> openuse.sh -> your Mac
+const qb = (p, t) => { const [a, b, c] = p, u = 1 - t; return [u * u * a[0] + 2 * u * t * b[0] + t * t * c[0], u * u * a[1] + 2 * u * t * b[1] + t * t * c[1]]; };
+const REMOTE = [['devin', 'Devin', 'us-east-1'], ['capy', 'Capy', 'eu-west-2'], ['openai', 'ChatGPT', 'cloud']];
+const RemoteScene = () => {
+  const f = useCurrentFrame();
+  const HUB = [905, 560], MAC = [1210, 560];
+  const cards = REMOTE.map((_, i) => [150, 250 + i * 215]);
+  const legs = cards.map(([x, y]) => [[x + 500, y + 80], [780, y + 80], HUB]);
+  const trunk = [HUB, [1060, 560], MAC];
+  return (
+    <AbsoluteFill>
+      <div style={{ position: 'absolute', top: 70, width: '100%', display: 'flex', justifyContent: 'center' }}><Words text="From anywhere, to your Mac." size={76} start={0} accent={['anywhere,']} /></div>
+      <svg width="1920" height="1080" style={{ position: 'absolute', inset: 0 }}>
+        <defs><filter id="glow"><feGaussianBlur stdDeviation="4" /></filter></defs>
+        {[...legs.map((p, i) => [p, 18 + i * 6]), [trunk, 40]].map(([p, st], i) => {
+          const d = `M${p[0][0]} ${p[0][1]} Q${p[1][0]} ${p[1][1]} ${p[2][0]} ${p[2][1]}`, draw = lerp(f, st, st + 22, 0, 1);
+          return (
+            <g key={i}>
+              <path d={d} pathLength="1" fill="none" stroke="rgba(61,92,255,.35)" strokeWidth="6" filter="url(#glow)" strokeDasharray="1" strokeDashoffset={1 - draw} />
+              <path d={d} pathLength="1" fill="none" stroke="#8196ff" strokeWidth="2" strokeDasharray="1" strokeDashoffset={1 - draw} />
+              {f > st + 22 && [0, 0.33, 0.66].map((k) => { const [x, y] = qb(p, ((f - st) / 34 + k) % 1); return <circle key={k} cx={x} cy={y} r="5" fill="#fff" style={{ filter: 'drop-shadow(0 0 8px #8196ff)' }} />; })}
+            </g>
+          );
+        })}
+      </svg>
+      {REMOTE.map(([id, n, where], i) => {
+        const p = pop(f, 4 + i * 6), [x, y] = cards[i], ok = f > 46 + i * 7;
+        return (
+          <div key={id} style={{ position: 'absolute', left: x, top: y, width: 500, height: 160, borderRadius: 20, background: 'linear-gradient(180deg,#151821,#0e1015)', boxShadow: `0 0 0 1px ${ok ? 'rgba(129,150,255,.45)' : C.line2}, 0 30px 60px -20px rgba(0,0,0,.8)`, padding: 24, opacity: Math.min(1, p * 1.4), transform: `translateX(${(1 - p) * -80}px)` }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+              <AgentMark id={id} size={44} />
+              <div style={{ font: `600 25px ${SANS}`, color: C.text }}>{n}</div>
+              <div style={{ marginLeft: 'auto', font: `500 14px ${MONO}`, color: C.faint, padding: '6px 10px', borderRadius: 8, boxShadow: `inset 0 0 0 1px ${C.line2}` }}>☁ {where}</div>
+            </div>
+            <div style={{ marginTop: 26, font: `500 18px ${MONO}`, color: ok ? C.accHi : C.mute }}>{ok ? '● connected · Alex’s MacBook Pro' : '○ connecting to openuse.sh…'}</div>
+          </div>
+        );
+      })}
+      <div style={{ position: 'absolute', left: HUB[0] - 95, top: HUB[1] - 34, width: 190, height: 68, borderRadius: 34, background: '#0b0d12', boxShadow: `0 0 0 1px rgba(129,150,255,.6), 0 0 ${40 * lerp(f, 30, 50, 0, 1)}px rgba(61,92,255,.6)`, display: 'grid', placeItems: 'center', font: `500 21px ${MONO}`, color: C.text, opacity: lerp(f, 12, 24, 0, 1), transform: `scale(${0.8 + 0.2 * sp(f, 12)})` }}>openuse.sh</div>
+      {(() => {
+        const p = sp(f, 8, { damping: 20, stiffness: 90 }), lit = lerp(f, 58, 72, 0, 1);
+        return (
+          <div style={{ position: 'absolute', left: MAC[0], top: 330, opacity: p, transform: `translateX(${(1 - p) * 100}px)` }}>
+            <div style={{ width: 600, height: 380, borderRadius: '22px 22px 0 0', background: '#1a1d24', padding: 14, boxShadow: `0 0 0 1px ${C.line2}, 0 0 ${120 * lit}px rgba(61,92,255,${0.35 * lit})` }}>
+              <div style={{ position: 'relative', width: '100%', height: '100%', borderRadius: 10, background: 'linear-gradient(160deg,#0f1530,#07080b)', overflow: 'hidden', display: 'grid', placeItems: 'center' }}>
+                <div style={{ textAlign: 'center' }}>
+                  <div style={{ display: 'inline-block', transform: 'scale(.62)' }}><Switch on={lit} /></div>
+                  <div style={{ font: `600 30px ${SANS}`, color: C.text, marginTop: 4 }}>{lit > 0.5 ? '3 agents connected' : 'Use is on'}</div>
+                  <div style={{ font: `400 16px ${MONO}`, color: C.faint, marginTop: 8 }}>open use · this mac</div>
+                </div>
+              </div>
+            </div>
+            <div style={{ width: 680, height: 22, marginLeft: -40, borderRadius: '0 0 18px 18px', background: 'linear-gradient(180deg,#2a2e37,#14161b)', boxShadow: `0 0 0 1px ${C.line}` }} />
+            <div style={{ marginTop: 26, textAlign: 'center', font: `500 18px ${MONO}`, color: C.mute }}>Alex’s MacBook Pro · at home</div>
+          </div>
+        );
+      })()}
+    </AbsoluteFill>
+  );
+};
+
+// ---------- S4: Devin session in the cloud
 const TOOLCALLS = [
   ['browser_open', 'bellwether.example/reserve'],
   ['browser_snapshot', '42 elements'],
@@ -168,33 +242,37 @@ const TOOLCALLS = [
   ['browser_click', '“7:00 PM”'],
   ['browser_type', '“Alex Kim”'],
 ];
-const TerminalScene = () => {
+const ChatScene = () => {
   const f = useCurrentFrame();
   const enter = sp(f, 0, { damping: 24, stiffness: 110 });
   const prompt = 'Book a table for 2 at Bellwether, Friday 7pm';
-  const typed = prompt.slice(0, Math.floor(lerp(f, 14, 58, 0, prompt.length, Easing.linear)));
-  const exit = lerp(f, 128, 140, 0, 1, Easing.bezier(0.7, 0, 0.84, 0));
+  const typed = prompt.slice(0, Math.floor(lerp(f, 10, 48, 0, prompt.length, Easing.linear)));
+  const reply = sp(f, 54);
+  const exit = lerp(f, 124, 136, 0, 1, Easing.bezier(0.7, 0, 0.84, 0));
   return (
     <AbsoluteFill>
-      <div style={{ position: 'absolute', left: 600, top: 210, transform: `translateX(${(1 - enter) * 500}px) scale(${1 + exit * 0.6})`, opacity: Math.min(1, enter * 1.5) * (1 - exit), transformOrigin: '30% 70%' }}>
-        <Window w={1120} h={640} title={<div style={{ marginLeft: 16, font: `500 16px ${MONO}`, color: C.faint }}>~/trips — claude</div>}>
-          <div style={{ padding: '30px 36px', font: `400 22px/1.75 ${MONO}`, color: C.text }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '16px 20px', borderRadius: 12, boxShadow: `inset 0 0 0 1px rgba(217,119,87,.45)`, marginBottom: 26 }}>
-              <Logo name="claude" size={26} color="#D97757" /><span style={{ color: C.text }}>Claude Code</span><span style={{ color: C.faint }}>· mcp: open-use ✓</span>
-            </div>
-            <div><span style={{ color: C.faint }}>›</span> {typed}{f < 64 && <span style={{ display: 'inline-block', width: 12, height: 26, background: f % 16 < 8 ? C.text : 'transparent', verticalAlign: -4, marginLeft: 3 }} />}</div>
-            <div style={{ height: 14 }} />
-            {TOOLCALLS.map(([t, a], i) => {
-              const s = 66 + i * 11, p = sp(f, s);
-              if (f < s) return null;
-              const done = f > s + 9;
-              return (
-                <div key={t + i} style={{ opacity: p, transform: `translateX(${(1 - p) * -16}px)`, display: 'flex', gap: 14 }}>
-                  <span style={{ color: done ? C.accHi : C.faint }}>{done ? '●' : '○'}</span>
-                  <span style={{ color: C.mute }}>open-use</span><span style={{ color: C.text }}>{t}</span><span style={{ color: C.faint }}>{a}</span>
+      <div style={{ position: 'absolute', left: 400, top: 170, transform: `translateY(${(1 - enter) * 120}px) scale(${1 + exit * 0.6})`, opacity: Math.min(1, enter * 1.5) * (1 - exit), transformOrigin: '50% 80%' }}>
+        <Window w={1120} h={720} title={<div style={{ marginLeft: 16, display: 'flex', alignItems: 'center', gap: 12, font: `500 17px ${SANS}`, color: C.mute }}><AgentMark id="devin" size={24} />Devin<span style={{ font: `500 14px ${MONO}`, color: C.faint }}>☁ cloud session</span></div>}>
+          <div style={{ padding: '34px 40px', display: 'flex', flexDirection: 'column', gap: 22 }}>
+            <div style={{ alignSelf: 'flex-end', maxWidth: 640, padding: '16px 22px', borderRadius: '20px 20px 6px 20px', background: C.acc, color: '#fff', font: `500 24px/1.4 ${SANS}`, minHeight: 66 }}>{typed}{f < 50 && <span style={{ opacity: f % 14 < 7 ? 1 : 0 }}>▍</span>}</div>
+            <div style={{ display: 'flex', gap: 16, opacity: reply, transform: `translateY(${(1 - reply) * 14}px)` }}>
+              <AgentMark id="devin" size={40} />
+              <div style={{ flex: 1 }}>
+                <div style={{ font: `400 23px/1.5 ${SANS}`, color: C.text, marginBottom: 16 }}>On it. Using <b style={{ color: C.accHi, fontWeight: 600 }}>Open Use</b> on Alex’s MacBook Pro.</div>
+                <div style={{ borderRadius: 14, background: '#0a0b0f', boxShadow: `inset 0 0 0 1px ${C.line}`, padding: '14px 20px', font: `400 20px/1.85 ${MONO}` }}>
+                  {TOOLCALLS.map(([t, a], i) => {
+                    const st = 62 + i * 10, p = sp(f, st);
+                    if (f < st) return null;
+                    const done = f > st + 8;
+                    return (
+                      <div key={t + i} style={{ opacity: p, transform: `translateX(${(1 - p) * -14}px)`, display: 'flex', gap: 14 }}>
+                        <span style={{ color: done ? C.accHi : C.faint }}>{done ? '●' : '○'}</span><span style={{ color: C.mute }}>open-use</span><span style={{ color: C.text }}>{t}</span><span style={{ color: C.faint }}>{a}</span>
+                      </div>
+                    );
+                  })}
                 </div>
-              );
-            })}
+              </div>
+            </div>
           </div>
         </Window>
       </div>
@@ -249,11 +327,11 @@ const BrowserScene = () => {
               </div>
             </AbsoluteFill>
           )}
-          <Cursor x={cx} y={cy} tag="Claude Code" press={pressAt(f, [K.fri, K.time, K.two, K.name, K.btn])} />
+          <Cursor x={cx} y={cy} tag="Devin · cloud" press={pressAt(f, [K.fri, K.time, K.two, K.name, K.btn])} />
         </Window>
       </div>
       <div style={{ position: 'absolute', left: '50%', top: 40, transform: `translateX(-50%) translateY(${(1 - enter) * -30}px)`, opacity: enter, display: 'flex', alignItems: 'center', gap: 14, padding: '14px 24px 14px 18px', borderRadius: 999, background: 'rgba(14,16,21,.92)', boxShadow: `0 0 0 1px ${C.line2}, 0 20px 50px rgba(0,0,0,.5)`, font: `500 22px ${SANS}`, color: C.text, whiteSpace: 'nowrap' }}>
-        <Logo name="claude" size={26} color="#D97757" />Claude Code<span style={{ color: C.mute }}>{caption}</span>
+        <AgentMark id="devin" size={30} radius={8} />Devin<span style={{ color: C.faint, font: `500 16px ${MONO}` }}>☁ remote</span><span style={{ color: C.mute }}>{caption}</span>
         <span style={{ font: `500 16px ${MONO}`, color: C.faint, paddingLeft: 14, borderLeft: `1px solid ${C.line2}` }}>⌘⇧esc to stop</span>
       </div>
     </AbsoluteFill>
@@ -261,24 +339,28 @@ const BrowserScene = () => {
 };
 
 // ---------- S5: any agent
-const AGENTS = [['claude', '#D97757'], ['cursor', '#f4f6fb'], ['openai', '#f4f6fb'], ['googlegemini', '#8E75B2'], ['githubcopilot', '#f4f6fb'], ['windsurf', '#f4f6fb']];
+const AGENTS = [['devin', 'Devin'], ['capy', 'Capy'], ['openai', 'ChatGPT'], ['claude', 'Claude'], ['cursor', 'Cursor'], ['googlegemini', 'Gemini']];
 const AgentsScene = () => {
   const f = useCurrentFrame();
   const url = 'https://openuse.sh/mcp';
   const typed = url.slice(0, Math.floor(lerp(f, 38, 62, 0, url.length, Easing.linear)));
   return (
-    <AbsoluteFill style={{ alignItems: 'center', justifyContent: 'center', flexDirection: 'column', gap: 64 }}>
-      <Words text="Any agent. One endpoint." size={112} start={0} accent={['One']} />
+    <AbsoluteFill style={{ alignItems: 'center', justifyContent: 'center', flexDirection: 'column', gap: 60 }}>
+      <Words text="Every agent can use your computer." size={100} start={0} accent={['use']} />
       <div style={{ display: 'flex', gap: 28 }}>
-        {AGENTS.map(([n, c], i) => {
+        {AGENTS.map(([id, n], i) => {
           const p = pop(f, 10 + i * 4);
           return (
-            <div key={n} style={{ width: 150, height: 150, borderRadius: 36, background: 'linear-gradient(180deg,#191c25,#101218)', boxShadow: `0 0 0 1px ${C.line2}, 0 30px 60px -20px rgba(0,0,0,.8), inset 0 1px 0 rgba(255,255,255,.08)`, display: 'grid', placeItems: 'center', transform: `translateY(${(1 - p) * 80 + Math.sin((f + i * 9) / 14) * 6}px) scale(${0.6 + 0.4 * p})`, opacity: Math.min(1, p * 1.5) }}>
-              <Logo name={n} size={64} color={c} />
+            <div key={id} style={{ textAlign: 'center', transform: `translateY(${(1 - p) * 80 + Math.sin((f + i * 9) / 14) * 6}px) scale(${0.6 + 0.4 * p})`, opacity: Math.min(1, p * 1.5) }}>
+              <div style={{ width: 150, height: 150, borderRadius: 36, background: 'linear-gradient(180deg,#191c25,#101218)', boxShadow: `0 0 0 1px ${C.line2}, 0 30px 60px -20px rgba(0,0,0,.8), inset 0 1px 0 rgba(255,255,255,.08)`, display: 'grid', placeItems: 'center' }}>
+                <AgentMark id={id} size={84} radius={22} />
+              </div>
+              <div style={{ marginTop: 16, font: `500 21px ${SANS}`, color: C.mute }}>{n}</div>
             </div>
           );
         })}
       </div>
+      <div style={{ font: `500 22px ${MONO}`, color: C.faint, marginTop: -20, opacity: lerp(f, 30, 40, 0, 1) }}>+ every other agent that speaks MCP</div>
       <div style={{ font: `500 34px ${MONO}`, color: C.text, padding: '18px 30px', borderRadius: 16, background: 'rgba(61,92,255,.12)', boxShadow: 'inset 0 0 0 1px rgba(61,92,255,.5)', minWidth: 560, textAlign: 'center', opacity: lerp(f, 32, 40, 0, 1) }}>
         {typed}<span style={{ opacity: f % 14 < 7 ? 1 : 0, color: C.accHi }}>▍</span>
       </div>
@@ -323,8 +405,8 @@ const EndScene = () => {
 };
 
 const SCENES = [
-  [0, 92, Intro], [90, 122, AppScene], [208, 144, TerminalScene], [348, 214, BrowserScene],
-  [558, 94, AgentsScene], [648, 94, KillScene], [740, 100, EndScene],
+  [0, 92, Intro], [90, 122, AppScene], [208, 132, RemoteScene], [336, 140, ChatScene], [472, 214, BrowserScene],
+  [682, 94, AgentsScene], [772, 94, KillScene], [864, 100, EndScene],
 ];
 
 export const Demo = () => (
