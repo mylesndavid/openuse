@@ -149,12 +149,50 @@ const TOOLS = [
   },
 ];
 
+// MCP tool annotations so clients can decide which calls need the user's approval.
+const READ_ONLY = new Set(['list_computers', 'screenshot', 'list_windows', 'browser_snapshot', 'browser_screenshot']);
+const DESTRUCTIVE = new Set(['click', 'drag', 'type_text', 'press_keys', 'browser_click', 'browser_type', 'browser_press']);
+const annotations = (name) => ({
+  readOnlyHint: READ_ONLY.has(name),
+  destructiveHint: DESTRUCTIVE.has(name),
+  idempotentHint: READ_ONLY.has(name),
+  openWorldHint: name.startsWith('browser_'),
+});
+
 function toolsFor(scopes) {
   return TOOLS.filter((t) => !t.scope || scopes.includes(t.scope)).map(({ name, description, inputSchema }) => ({
     name,
     description,
     inputSchema,
+    annotations: annotations(name),
   }));
 }
 
-module.exports = { TOOLS, toolsFor };
+// Check arguments against the schema before anything reaches a real computer.
+// Returns an error message, or null when the call is well-formed.
+function validateArgs(def, args) {
+  const schema = def.inputSchema || {};
+  const props = schema.properties || {};
+  if (args === null || typeof args !== 'object' || Array.isArray(args)) return 'arguments must be an object.';
+  const missing = (schema.required || []).filter((k) => args[k] === undefined || args[k] === null || args[k] === '');
+  if (missing.length) return `${def.name} needs ${missing.join(' and ')}. Nothing was done.`;
+  for (const [k, v] of Object.entries(args)) {
+    const p = props[k];
+    if (!p || v === undefined || v === null) continue;
+    if ((p.type === 'number' || p.type === 'integer') && typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v))) { args[k] = Number(v); continue; }
+    const bad = (want) => `${k} must be ${want} (got ${JSON.stringify(v).slice(0, 40)}). Nothing was done.`;
+    if (p.type === 'number' && !(typeof v === 'number' && Number.isFinite(v))) return bad('a number');
+    if (p.type === 'integer' && !Number.isInteger(v)) return bad('an integer');
+    if (p.type === 'string' && typeof v !== 'string') return bad('a string');
+    if (p.type === 'boolean' && typeof v !== 'boolean') return bad('true or false');
+    if (p.type === 'array' && !Array.isArray(v)) return bad('an array');
+    if (p.enum && !p.enum.includes(v)) return bad(`one of ${p.enum.join(', ')}`);
+    if (typeof p.minimum === 'number' && v < p.minimum) return bad(`at least ${p.minimum}`);
+    if (typeof p.maximum === 'number' && v > p.maximum) return bad(`at most ${p.maximum}`);
+    if (p.type === 'array' && p.items && p.items.enum && v.some((x) => !p.items.enum.includes(x))) return bad(`a list of ${p.items.enum.join(', ')}`);
+  }
+  if (def.name === 'scroll' && (args.x === undefined) !== (args.y === undefined)) return 'scroll needs both x and y, or neither. Nothing was done.';
+  return null;
+}
+
+module.exports = { TOOLS, toolsFor, validateArgs };

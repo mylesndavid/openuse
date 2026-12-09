@@ -12,8 +12,9 @@
 import { DurableObject } from 'cloudflare:workers';
 import toolsModule from '../../server/src/tools.js';
 
-const { TOOLS, toolsFor } = toolsModule;
-const VERSION = '0.1.0';
+const { TOOLS, toolsFor, validateArgs } = toolsModule;
+const VERSION = '0.2.0';
+const BUILD = '2026-12-08b';
 const CALL_TIMEOUT_MS = 90_000;
 const ALPHABET = 'abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
@@ -59,7 +60,15 @@ export default {
     const url = new URL(req.url);
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
 
-    if (url.pathname === '/health') return json({ name: 'open-use', version: VERSION, edge: req.cf?.colo });
+    if (url.pathname === '/health') return json({ name: 'open-use', version: VERSION, build: BUILD, edge: req.cf?.colo });
+
+    // One-time agent invites: GET reads instructions, POST claims the key (once).
+    const claim = url.pathname.match(/^\/claim\/(oui_[A-Za-z0-9]{12}_[A-Za-z0-9]+)\/?$/);
+    if (claim) {
+      const account = accountOf(claim[1], 'oui');
+      if (!account) return json({ error: 'Invalid invite link.' }, 404);
+      return env.ACCOUNT.get(env.ACCOUNT.idFromName(account)).fetch(req);
+    }
 
     if (url.pathname === '/api/accounts' && req.method === 'POST') {
       // Light abuse guard: per-IP rate limit via the account-creation limiter object.
@@ -92,6 +101,56 @@ export default {
     return env.ASSETS.fetch(req);
   },
 };
+
+function setupGuide({ origin, code, mcpUrl, mins }) {
+  return `# Connect to Open Use
+
+The owner of a computer invited you to use it through Open Use: you can see the
+screen, click, type, open apps and drive a browser, while they have Use switched on.
+
+This link works **once** and expires in about ${mins} min. Reading this page doesn't use it up.
+
+## 1. Claim your key (one time)
+
+Pick a short name for yourself, so the owner recognizes you (e.g. "Claude Code", "Devin", "Codex").
+
+\`\`\`sh
+curl -s -X POST ${origin}/claim/${code} \\
+  -H "Content-Type: application/json" \\
+  -d '{"name": "YOUR NAME"}'
+\`\`\`
+
+The JSON response has \`key\`. It is shown only this once. **Save it as a secret right away**
+(for example \`OPEN_USE_KEY\`). A second POST to this link fails.
+
+## 2. Add the MCP server
+
+- URL: \`${mcpUrl}\` (Streamable HTTP)
+- Header: \`Authorization: Bearer <key>\`
+
+Claude Code:
+
+\`\`\`sh
+claude mcp add --transport http open-use ${mcpUrl} --header "Authorization: Bearer $OPEN_USE_KEY"
+\`\`\`
+
+JSON config (Cursor and most MCP clients):
+
+\`\`\`json
+{ "mcpServers": { "open-use": { "url": "${mcpUrl}", "headers": { "Authorization": "Bearer <key>" } } } }
+\`\`\`
+
+Shortcut in a terminal, claims and configures Claude Code if it's installed:
+
+\`\`\`sh
+curl -fsSL ${origin}/setup.sh | sh -s -- ${code} "YOUR NAME"
+\`\`\`
+
+## 3. Check it works
+
+Call \`list_computers\`, then \`screenshot\`. If a call says Use is off, stop and tell your user.
+`;
+}
 
 class UserError extends Error {}
 const toolError = (text) => ({ content: [{ type: 'text', text }], isError: true });
@@ -242,6 +301,7 @@ export class Account extends DurableObject {
   async fetch(req) {
     const url = new URL(req.url);
     if (url.pathname === '/mcp' || url.pathname === '/mcp/') return this.mcp(req, url);
+    if (url.pathname.startsWith('/claim/')) return this.claim(req, url);
     const key = bearer(req) || url.searchParams.get('key');
     if (!(await this.checkOwner(key))) return json({ error: 'Owner key required' }, 401);
     if (url.pathname === '/device') {
@@ -291,8 +351,80 @@ export class Account extends DurableObject {
       await this.ctx.storage.put('tokens', next);
       return json({ ok: next.length !== tokens.length }, next.length !== tokens.length ? 200 : 404);
     }
+    if (parts[1] === 'invites' && m === 'POST') {
+      const body = await req.json().catch(() => ({}));
+      const account = await this.ctx.storage.get('account');
+      const code = `oui_${account}_${rand(32)}`;
+      const minutes = Math.min(Math.max(Number(body.ttlMinutes) || 60, 5), 7 * 24 * 60);
+      const scopes = (Array.isArray(body.scopes) && body.scopes.length ? body.scopes : ['desktop', 'browser']).filter((x) => ['desktop', 'browser'].includes(x));
+      const invite = { id: 'inv_' + rand(10), hash: await sha256(code), scopes, createdAt: Date.now(), expiresAt: Date.now() + minutes * 60_000 };
+      const invites = ((await this.ctx.storage.get('invites')) || []).filter((i) => i.expiresAt > Date.now());
+      invites.push(invite);
+      await this.ctx.storage.put('invites', invites);
+      const origin = url.origin;
+      return json({ id: invite.id, code, url: `${origin}/claim/${code}`, expiresAt: invite.expiresAt, scopes }, 201);
+    }
+    if (parts[1] === 'invites' && m === 'GET') {
+      const invites = ((await this.ctx.storage.get('invites')) || []).filter((i) => i.expiresAt > Date.now());
+      return json({ invites: invites.map(({ hash, ...i }) => i) });
+    }
+    if (parts[1] === 'invites' && parts.length === 3 && m === 'DELETE') {
+      const invites = (await this.ctx.storage.get('invites')) || [];
+      await this.ctx.storage.put('invites', invites.filter((i) => i.id !== parts[2]));
+      return json({ ok: true });
+    }
     if (parts[1] === 'activity' && m === 'GET') return json({ activity: (await this.loadActivity()).slice(-150) });
     return json({ error: 'Not found' }, 404);
+  }
+
+  // ---------- One-time invites ----------
+  async claim(req, url) {
+    const code = url.pathname.split('/')[2];
+    const origin = url.origin;
+    const mcpUrl = `${origin}/mcp`;
+    const h = await sha256(code);
+    const invites = (await this.ctx.storage.get('invites')) || [];
+    const inv = invites.find((i) => i.hash === h);
+    const gone = (msg) => json({ error: msg }, 410);
+    if (!inv) return gone('This invite link was already used or doesn’t exist. Ask the owner for a new one in the Open Use app (Agents → Invite an agent).');
+    if (inv.expiresAt <= Date.now()) {
+      await this.ctx.storage.put('invites', invites.filter((i) => i !== inv));
+      return gone('This invite link expired. Ask the owner for a new one in the Open Use app.');
+    }
+
+    if (req.method === 'GET') {
+      const mins = Math.max(1, Math.round((inv.expiresAt - Date.now()) / 60000));
+      const text = setupGuide({ origin, code, mcpUrl, mins });
+      const wantsJson = (req.headers.get('Accept') || '').includes('application/json');
+      return wantsJson ? json({ instructions: text, expiresAt: inv.expiresAt }) : new Response(text, { headers: { 'Content-Type': 'text/markdown; charset=utf-8', 'Cache-Control': 'no-store', ...CORS } });
+    }
+    if (req.method !== 'POST') return json({ error: 'GET for instructions, POST {"name": "..."} to claim.' }, 405);
+
+    // Burn first: the code works exactly once, even if the rest fails.
+    await this.ctx.storage.put('invites', invites.filter((i) => i !== inv));
+    let body = {};
+    try { body = await req.json(); } catch {}
+    const name = String(body.name || url.searchParams.get('name') || 'Agent').replace(/[\u0000-\u001f]/g, '').trim().slice(0, 60) || 'Agent';
+    const account = await this.ctx.storage.get('account');
+    const secret = `ou_${account}_${rand(36)}`;
+    const token = { id: 'tok_' + rand(10), name, prefix: secret.slice(0, 9), hash: await sha256(secret), scopes: inv.scopes, computers: null, createdAt: Date.now(), lastUsedAt: null, calls: 0, via: 'invite' };
+    const tokens = (await this.ctx.storage.get('tokens')) || [];
+    tokens.push(token);
+    await this.ctx.storage.put('tokens', tokens);
+    return json({
+      ok: true,
+      name,
+      key: secret,
+      note: 'This key is shown once and the invite link is now used up. Save the key as a secret (for example OPEN_USE_KEY) before doing anything else.',
+      mcp: { url: mcpUrl, transport: 'streamable-http', headers: { Authorization: `Bearer ${secret}` } },
+      setup: {
+        env: `OPEN_USE_KEY=${secret}`,
+        claude_code: `claude mcp add --transport http open-use ${mcpUrl} --header "Authorization: Bearer ${secret}"`,
+        mcp_json: { mcpServers: { 'open-use': { url: mcpUrl, headers: { Authorization: `Bearer ${secret}` } } } },
+      },
+      next: 'Add the MCP server, then call list_computers and screenshot to check it works.',
+      scopes: inv.scopes,
+    }, 201, { 'Cache-Control': 'no-store' });
   }
 
   async mcp(req, url) {
@@ -325,6 +457,8 @@ export class Account extends DurableObject {
         const def = TOOLS.find((t) => t.name === name);
         if (!def) return fail(-32602, `Unknown tool: ${name}`);
         if (def.scope && !token.scopes.includes(def.scope)) return reply(toolError(`This agent key does not allow ${def.scope} control.`));
+        const invalid = validateArgs(def, args);
+        if (invalid) return reply(toolError(invalid));
         this.ctx.waitUntil(this.touchToken(token.id));
         try {
           if (name === 'list_computers') return reply({ content: [{ type: 'text', text: JSON.stringify(await this.listComputers(token), null, 2) }] });

@@ -9,7 +9,7 @@ const http = require('http');
 const { URL } = require('url');
 const { WebSocketServer } = require('ws');
 const { Store, randomString } = require('./store');
-const { TOOLS, toolsFor } = require('./tools');
+const { TOOLS, toolsFor, validateArgs } = require('./tools');
 
 const VERSION = '0.1.0';
 const CALL_TIMEOUT_MS = 90_000;
@@ -151,6 +151,8 @@ function createRelay({ dataDir, ownerKey: presetOwnerKey, log = console } = {}) 
         const def = TOOLS.find((t) => t.name === name);
         if (!def) return fail(-32602, `Unknown tool: ${name}`);
         if (def.scope && !token.scopes.includes(def.scope)) return reply(toolError(`This agent key does not allow ${def.scope} control.`));
+        const invalid = validateArgs(def, args);
+        if (invalid) return reply(toolError(invalid));
         store.touchToken(token);
         try {
           if (name === 'list_computers') {
