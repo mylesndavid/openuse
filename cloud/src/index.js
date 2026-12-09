@@ -4,6 +4,7 @@
 //   /api/*                        owner API (Bearer owner key)
 //   GET  /device  (WebSocket)     computers connect here (Bearer owner key)
 //   POST /mcp                     MCP Streamable HTTP for agents (Bearer ou_<account>_<secret>)
+//   /api/context                  the owner's context from Configure (see context.js)
 //   everything else               static site (public/)
 //
 // Each account is one Durable Object. It holds its computers' WebSockets (hibernating),
@@ -11,6 +12,7 @@
 
 import { DurableObject } from 'cloudflare:workers';
 import toolsModule from '../../server/src/tools.js';
+import { CONTEXT_TOOL, CONTEXT_HINT, MAX_PENDING, PENDING_GRACE_MS, ConfigureError, configureClient, emptyContext, applySessions, profileView, contextText } from './context.js';
 
 const { TOOLS, toolsFor, validateArgs, INSTRUCTIONS } = toolsModule;
 const VERSION = '0.1.0';
@@ -31,6 +33,8 @@ function track(env, req, event, src = '') {
   } catch {}
 }
 const CALL_TIMEOUT_MS = 90_000;
+const MAX_RPC_BATCH = 30;
+const PROFILE_TTL_MS = 30_000;
 const ALPHABET = 'abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 
@@ -253,13 +257,15 @@ export class Account extends DurableObject {
     }
     const on = visible.filter((c) => c.use_on);
     if (on.length === 1) return on[0];
-    if (!on.length) {
-      if (!visible.length) throw new UserError('No computers are registered with Open Use yet.');
-      const pinged = this.askToTurnOn(visible.filter((c) => c.online).map((c) => c.id), token);
-      if (pinged) throw new UserError(`Use is off on ${visible.filter((c) => c.online).map((c) => c.name).join(', ')}. Your user just got a prompt on their Mac to turn it on. Tell them you're waiting, then try again in about 30 seconds.`);
-      throw new UserError(`Use is off on every computer (${visible.map((c) => `${c.name}: ${c.online ? 'online, Use off' : 'offline'}`).join('; ')}). Ask the owner to turn Use on in the Open Use app.`);
-    }
+    if (!on.length) throw this.useOffError(visible, token);
     throw new UserError(`Several computers have Use on: ${on.map((c) => c.name).join(', ')}. Pass "computer".`);
+  }
+
+  useOffError(visible, token) {
+    if (!visible.length) return new UserError('No computers are registered with Open Use yet.');
+    const pinged = this.askToTurnOn(visible.filter((c) => c.online).map((c) => c.id), token);
+    if (pinged) return new UserError(`Use is off on ${visible.filter((c) => c.online).map((c) => c.name).join(', ')}. Your user just got a prompt on their Mac to turn it on. Tell them you're waiting, then try again in about 30 seconds.`);
+    return new UserError(`Use is off on every computer (${visible.map((c) => `${c.name}: ${c.online ? 'online, Use off' : 'offline'}`).join('; ')}). Ask the owner to turn Use on in the Open Use app.`);
   }
 
   // Tell the Mac an agent is blocked because Use is off, so the owner gets a "Turn on" prompt.
@@ -416,7 +422,118 @@ export class Account extends DurableObject {
       return json({ ok: true });
     }
     if (parts[1] === 'activity' && m === 'GET') return json({ activity: (await this.loadActivity()).slice(-150) });
+    if (parts[1] === 'context') return this.contextApi(req, parts, m);
     return json({ error: 'Not found' }, 404);
+  }
+
+  // ---------- Context (Configure) ----------
+  async configure() {
+    return configureClient(this.env, await this.ctx.storage.get('account'));
+  }
+  async contextState() {
+    return { ...emptyContext(), ...((await this.ctx.storage.get('context')) || {}) };
+  }
+
+  async contextApi(req, parts, m) {
+    const cfg = await this.configure();
+    if (!cfg) return json({ available: false, error: 'Context isn’t set up on this server.' }, parts.length === 2 && m === 'GET' ? 200 : 501);
+    try {
+      if (parts.length === 2 && m === 'GET') return json(await this.contextStatus(cfg));
+      if (parts.length === 3 && parts[2] === 'session' && m === 'POST') {
+        const s = await cfg.mint();
+        // Re-read: the object served other requests while Configure answered.
+        const c = await this.contextState();
+        c.pending = [...c.pending.filter((p) => Date.now() < p.expiresAt + PENDING_GRACE_MS), { id: s.id, expiresAt: s.expiresAt }].slice(-MAX_PENDING);
+        await this.ctx.storage.put('context', c);
+        return json({ url: s.url, expiresAt: s.expiresAt }, 201);
+      }
+      if (parts.length === 2 && m === 'PATCH') {
+        const body = await req.json().catch(() => ({}));
+        if (typeof body.shared !== 'boolean') return json({ error: 'Send {"shared": true} or {"shared": false}.' }, 400);
+        const c = await this.contextState();
+        if (body.shared && !c.readyAt) return json({ error: 'Import your context first.' }, 409);
+        // Stopping also drops imports still in progress, so finishing one later doesn't turn sharing back on.
+        await this.ctx.storage.put('context', body.shared ? { ...c, shared: true } : { ...c, shared: false, pending: [] });
+        return json({ ok: true, shared: body.shared });
+      }
+    } catch (err) {
+      if (err instanceof ConfigureError) return json({ error: err.message }, 502);
+      throw err;
+    }
+    return json({ error: 'Not found' }, 404);
+  }
+
+  async contextStatus(cfg) {
+    let c = await this.contextState();
+    let failure = null, error = null;
+    if (c.pending.length) {
+      const checked = await Promise.all(c.pending.map((p) => cfg.session(p.id).then((s) => ({ p, s }), (err) => ({ p, err }))));
+      const r = applySessions(await this.contextState(), checked);
+      if (r.ready) this.profileCache = null;
+      c = r.next;
+      ({ failure, error } = r);
+      await this.ctx.storage.put('context', c);
+    }
+    const out = {
+      available: true,
+      shared: c.shared,
+      imported: !!c.readyAt,
+      pending: c.pending.length > 0,
+      pendingUntil: c.pending.length ? Math.max(...c.pending.map((p) => p.expiresAt)) : null,
+      failure,
+      error,
+    };
+    // Never read a profile before an import finished: Configure creates the user on first read.
+    if (c.readyAt) {
+      try {
+        Object.assign(out, profileView(await cfg.profile()));
+        out.summaryPending = !out.summary && Date.now() - c.readyAt < 2 * 60_000;
+      } catch (err) {
+        if (!(err instanceof ConfigureError)) throw err;
+        out.error = err.message;
+      }
+    }
+    return out;
+  }
+
+  async userContext(token) {
+    const cfg = await this.configure();
+    if (!cfg || !(await this.contextState()).shared) throw new UserError('The owner hasn’t shared their context with agents. They can do it in the Open Use app, under Context.');
+    const visible = await this.listComputers(token);
+    if (!visible.some((c) => c.use_on)) throw this.useOffError(visible, token);
+    const entry = { id: rand(12), at: Date.now(), tool: CONTEXT_TOOL.name, args: {}, agent: token.name, tokenId: token.id, computer: 'Context', status: 'running' };
+    await this.pushActivity(entry);
+    const finish = (status, error) => this.pushActivity({ ...entry, status, ms: Date.now() - entry.at, ...(error ? { error: String(error).slice(0, 300) } : {}) });
+    let profile;
+    try {
+      profile = await this.agentProfile(cfg);
+    } catch (err) {
+      await finish('error', err.message);
+      throw err instanceof ConfigureError ? new UserError(`Couldn’t read the owner’s context: ${err.message}`) : err;
+    }
+    // The object took other requests while Configure answered: the owner may have stopped
+    // sharing, turned Use off or revoked this key in the meantime. Check all three again.
+    const why = !(await this.contextState()).shared ? 'The owner stopped sharing their context.'
+      : !((await this.ctx.storage.get('tokens')) || []).some((t) => t.id === token.id) ? 'This agent key was revoked.'
+      : !(await this.listComputers(token)).some((c) => c.use_on) ? 'Use was turned off.'
+      : null;
+    if (why) {
+      await finish('error', why);
+      throw new UserError(why);
+    }
+    await finish('ok');
+    return contextText(profile);
+  }
+
+  // Agents share one read per account for a short while: one agent key can't turn into a
+  // flood of reads on the relay's Configure key. A new import starts a fresh read.
+  agentProfile(cfg) {
+    const c = this.profileCache;
+    if (c && Date.now() - c.at < PROFILE_TTL_MS) return c.promise;
+    const promise = cfg.profile();
+    this.profileCache = { at: Date.now(), promise };
+    promise.catch(() => { if (this.profileCache && this.profileCache.promise === promise) this.profileCache = null; });
+    return promise;
   }
 
   // ---------- One-time invites ----------
@@ -476,6 +593,8 @@ export class Account extends DurableObject {
     let body;
     try { body = await req.json(); } catch { return json({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }, 400); }
     const batch = Array.isArray(body);
+    // MCP dropped JSON-RPC batches in 2025-06-18; keep the old ones small.
+    if (batch && body.length > MAX_RPC_BATCH) return json({ jsonrpc: '2.0', id: null, error: { code: -32600, message: `At most ${MAX_RPC_BATCH} messages per request.` } }, 400);
     const results = (await Promise.all((batch ? body : [body]).map((m) => this.rpc(m, token)))).filter(Boolean);
     if (!results.length) return new Response(null, { status: 202, headers: CORS });
     const headers = !batch && body.method === 'initialize' ? { 'Mcp-Session-Id': rand(24) } : {};
@@ -488,14 +607,23 @@ export class Account extends DurableObject {
     const fail = (code, message) => ({ jsonrpc: '2.0', id, error: { code, message } });
     switch (method) {
       case 'initialize':
-        return reply({ protocolVersion: params.protocolVersion || '2025-06-18', capabilities: { tools: { listChanged: false } }, serverInfo: { name: 'open-use', title: 'Open Use', version: VERSION }, instructions: INSTRUCTIONS });
+        return reply({ protocolVersion: params.protocolVersion || '2025-06-18', capabilities: { tools: { listChanged: false } }, serverInfo: { name: 'open-use', title: 'Open Use', version: VERSION }, instructions: INSTRUCTIONS + ((await this.contextShared()) ? CONTEXT_HINT : '') });
       case 'ping':
         return reply({});
       case 'tools/list':
-        return reply({ tools: toolsFor(token.scopes, await this.extraTools(token)) });
+        return reply({ tools: [...toolsFor(token.scopes, await this.extraTools(token)), ...((await this.contextShared()) ? [CONTEXT_TOOL] : [])] });
       case 'tools/call': {
         const name = params.name;
         const args = params.arguments || {};
+        if (name === CONTEXT_TOOL.name) {
+          this.ctx.waitUntil(this.touchToken(token.id));
+          try {
+            return reply({ content: [{ type: 'text', text: await this.userContext(token) }] });
+          } catch (err) {
+            if (err instanceof UserError) return reply(toolError(err.message));
+            return reply(toolError('Internal error: ' + err.message));
+          }
+        }
         const extra = name.startsWith('desktop_') || name === 'batch' ? await this.extraTools(token) : [];
         const lookup = (n) => TOOLS.find((t) => t.name === n) || extra.find((t) => t.name === n);
         const def = lookup(name);
@@ -530,6 +658,10 @@ export class Account extends DurableObject {
         if (id === undefined || id === null) return null;
         return fail(-32601, `Method not found: ${method}`);
     }
+  }
+
+  async contextShared() {
+    return !!(await this.configure()) && (await this.contextState()).shared;
   }
 
   // ---------- WebSocket (hibernation API) ----------

@@ -29,6 +29,7 @@ Every lab ships computer use for its own agent. openuse works with all of them. 
 - **Works in the background.** Desktop apps are driven through the macOS accessibility tree, so the agent doesn't take your cursor or your focus. Screen-position clicks are there as a fallback.
 - **The browser too.** A dedicated Chrome profile the agent can open, read, click and type in.
 - **You stay in charge.** Use is off by default. `⌘⇧esc` turns it off from anywhere, mid-action. Each agent gets its own key you can revoke, and its own labeled cursor so you see who's working.
+- **Agents that already know you.** Optional: import what ChatGPT and Claude know about you, once, and every agent you connect can look it up instead of asking. [More below](#context).
 - **Free and open source.** MIT. Use the hosted relay or run your own.
 
 ## Install
@@ -76,9 +77,24 @@ Agents that only take a URL can use `https://openuse.sh/mcp?token=ou_…`.
 | Desktop apps, in the background | `desktop_snapshot` `desktop_find` `desktop_click` `desktop_type` `desktop_set_value` `desktop_toggle` `desktop_wait` `desktop_get` `desktop_screenshot` `desktop_list_windows` `desktop_list_apps` and more |
 | Screen | `screenshot` `zoom` `click` `type_text` `press_keys` `scroll` `drag` `move_mouse` `open_app` `list_windows` |
 | Browser | `browser_open` `browser_snapshot` `browser_click` `browser_type` `browser_press` `browser_scroll` `browser_screenshot` `browser_tabs` `browser_back` |
+| Context, once you share it | `user_context` |
 | Everything else | `list_computers`, `batch` (up to 30 steps in one call) |
 
 Agents should start with `desktop_*` (fast, exact, no pointer) and fall back to the screen tools for apps that don't expose their controls.
+
+## Context
+
+Every agent you connect starts from zero: it doesn't know your apps, the people you work with, or how you like things done, so it asks, or guesses. Open **Context** in the app and import what ChatGPT or Claude already know about you. It takes about thirty seconds on [Configure](https://configure.dev)'s page, with no account to make. After that, any agent you connect can call `user_context` before a task where the right choice depends on you.
+
+<p align="center">
+  <img src=".github/assets/context-before-after.png" alt="The same agent filling a lunch order: without context it stops and asks five questions; with context it picks the vegetarian bowl, avoids peanuts, enters the office address and leaves the order for the owner to place" width="100%" />
+</p>
+
+- Off until you import it, and you can stop sharing any time.
+- Agents can read it only while Use is on, and every read shows in Activity.
+- Open Use doesn't store it. It stays with Configure, and the relay fetches it when an agent asks.
+
+The hosted relay holds the Configure key. On your own Cloudflare deploy, set it with `npx wrangler secret put CONFIGURE_SECRET_KEY`; without it, Context stays off. The Node relay in `server/` doesn't offer it.
 
 ## How it works
 
@@ -102,7 +118,7 @@ flowchart LR
 | Folder | What it is |
 | --- | --- |
 | [`app/`](app) | The Mac app (Electron). Desktop control through [agent-desktop](https://github.com/vercel-labs/agent-desktop) and a small Swift input helper, browser control through playwright-core, the overlay and the agent cursor. |
-| [`cloud/`](cloud) | The hosted relay and the website at openuse.sh (Cloudflare Worker and Durable Objects). |
+| [`cloud/`](cloud) | The hosted relay and the website at openuse.sh (Cloudflare Worker and Durable Objects). Context lives in `cloud/src/context.js`; `npm test` runs it against the real Worker. |
 | [`server/`](server) | The same relay as a Node server you can run yourself. Also built into the app for "This Mac" mode. |
 
 ## Self-host
@@ -129,6 +145,7 @@ cd cloud && npx wrangler deploy         # your own relay on Cloudflare
 - A visible ring and a labeled cursor show which agent is working. Both are hidden from the agent's screenshots.
 - Refuses to act while the screen is locked.
 - Per-agent keys with desktop and browser scopes, revocable any time, and an activity log of every call.
+- Context is off until you import it, readable only while Use is on, and logged on every read.
 
 ## Credits
 

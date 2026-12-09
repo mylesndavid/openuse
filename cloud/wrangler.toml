@@ -24,6 +24,9 @@ class_name = "Account"
 tag = "v1"
 new_sqlite_classes = ["Account"]
 
+# Optional: the owner's context from Configure (src/context.js). Without it the feature is off.
+#   npx wrangler secret put CONFIGURE_SECRET_KEY
+
 [observability]
 enabled = true
 
