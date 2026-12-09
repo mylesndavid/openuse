@@ -92,6 +92,7 @@ class AgentDesktop {
         const schema = JSON.parse(JSON.stringify(t.inputSchema || { type: 'object', properties: {} }));
         for (const k of STRIP) if (schema.properties) delete schema.properties[k];
         if (Array.isArray(schema.required)) schema.required = schema.required.filter((k) => !STRIP.includes(k));
+        schema.properties = { ...(schema.properties || {}), verbose: { type: 'boolean', description: 'Return the full report (timings, internal steps). Default: a short result.' } };
         const ro = READ_ONLY.test(t.name);
         return {
           name: t.name,
@@ -111,10 +112,52 @@ class AgentDesktop {
     if (isBlocked(name) || !this.has(name)) throw new Error(`${name} isn’t available on this computer.`);
     const clean = { ...args };
     for (const k of STRIP) delete clean[k];
+    const verbose = clean.verbose === true;
+    delete clean.verbose;
     await this._start();
-    const timeout = Math.min(Math.max(Number(clean.timeout_ms || clean.timeout || 0) + 15_000, 45_000), 85_000);
-    const r = await this._rpc('tools/call', { name, arguments: clean }, timeout);
-    return trimLists(name, clean, r); // { content: [...], isError? }
+    let r = await this._callRetrying(name, clean);
+    if (name === 'desktop_type' && !r.isError && clean.ref_id && typeof clean.text === 'string') r = await this._confirmTyped(clean, r);
+    r = trimLists(name, clean, r);
+    return verbose ? r : compact(name, r); // { content: [...], isError? }
+  }
+
+  // Accessibility reads fail transiently right after an app changes (e.g. desktop_get just
+  // after desktop_type). Retry briefly when nothing was delivered and agent-desktop says a
+  // retry is safe; read-only tools are always safe to retry.
+  async _callRetrying(name, args) {
+    const timeout = Math.min(Math.max(Number(args.timeout_ms || args.timeout || 0) + 15_000, 45_000), 85_000);
+    const waits = [150, 400, 900];
+    for (let i = 0; ; i++) {
+      const r = await this._rpc('tools/call', { name, arguments: args }, timeout);
+      if (!r.isError || i >= waits.length) return r;
+      const env = envelope(r);
+      const sem = env?.error?.disposition || {};
+      const transient = sem.retry === 'safe' && (READ_ONLY.test(name) || sem.delivery === 'not_delivered');
+      const code = env?.error?.code || '';
+      if (!transient || /INVALID|UNKNOWN_ARG|NOT_FOUND|PERMISSION|STALE_REF|ACTION_NOT_SUPPORTED/.test(code)) return r;
+      await new Promise((ok) => setTimeout(ok, waits[i]));
+    }
+  }
+
+  // desktop_type's own report can disagree with itself (top level "verified", inner step
+  // verified:false). Read the field back and report one answer.
+  async _confirmTyped(args, r) {
+    let value = null;
+    try {
+      const g = await this._callRetrying('desktop_get', { ref_id: args.ref_id, property: 'value' });
+      const d = envelope(g)?.data;
+      value = typeof d === 'string' ? d : d?.value ?? d?.text ?? null;
+    } catch {}
+    const env = envelope(r);
+    if (!env) return r;
+    const verified = typeof value === 'string' ? value.includes(args.text) : null;
+    env.verified = verified;
+    env.readback = verified === null ? 'Couldn’t read the field back; check it with desktop_get before relying on it.'
+      : verified ? 'Read back: the field contains the typed text.'
+      : 'Read back: the typed text is not in the field. The app may have changed or rejected it; check before typing again.';
+    if (typeof value === 'string') env.value = value.length > 2000 ? value.slice(0, 2000) + '…' : value;
+    stripVerified(env.data);
+    return setEnvelope(r, env);
   }
 
   stop() {
@@ -146,4 +189,54 @@ function trimLists(name, args, r) {
   return r;
 }
 
-module.exports = { AgentDesktop };
+function envelope(r) {
+  try { return JSON.parse((r.content || []).find((x) => x.type === 'text').text); } catch { return null; }
+}
+function setEnvelope(r, env) {
+  const c = (r.content || []).find((x) => x.type === 'text');
+  if (c) c.text = JSON.stringify(env);
+  delete r.structuredContent;
+  return r;
+}
+function stripVerified(o) {
+  if (!o || typeof o !== 'object') return;
+  for (const k of Object.keys(o)) {
+    if (k === 'verified' || k === 'verification') delete o[k];
+    else stripVerified(o[k]);
+  }
+}
+
+// Action results carry timings, phases and internal step logs agents don't need. Keep
+// whether it worked, the new value/state, refs, and whether a retry is safe.
+// Pass verbose: true for the full report. structuredContent repeats the text, so drop it.
+const NOISY = /^(timings?|elapsed(_ms)?|duration(_ms)?|.*_ms|trace(_id)?|tracing|diagnostics?|debug|attempts?|steps|phases|internal|perf|metrics|state_root.*|candidates|resolution|strategy|adapter|platform|version)$/;
+const KEEP = /^(timeout_ms|interval_ms)$/;
+function prune(o, depth = 0) {
+  if (Array.isArray(o)) return o.map((x) => prune(x, depth + 1));
+  if (!o || typeof o !== 'object') return o;
+  const out = {};
+  for (const [k, v] of Object.entries(o)) {
+    if (NOISY.test(k) && !KEEP.test(k)) continue;
+    if (v === null || (Array.isArray(v) && !v.length)) continue;
+    out[k] = prune(v, depth + 1);
+  }
+  return out;
+}
+function compact(name, r) {
+  delete r.structuredContent;
+  delete r._meta;
+  const env = envelope(r);
+  if (!env) return r;
+  if (env.error) {
+    const e = env.error;
+    const out = { ok: false, error: { code: e.code, message: e.message, suggestion: e.suggestion, delivered: e.disposition?.delivery, retry: e.disposition?.retry } };
+    if (e.details?.post_state) out.error.post_state = e.details.post_state;
+    return setEnvelope(r, out);
+  }
+  // Snapshots, finds and lists are the content itself; only drop the envelope noise.
+  const reads = READ_ONLY.test(name);
+  const { command, version, ...rest } = env;
+  return setEnvelope(r, reads ? rest : prune(rest));
+}
+
+module.exports = { AgentDesktop, _test: { compact, envelope } };
