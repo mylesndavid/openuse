@@ -26,6 +26,12 @@ const ICON = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
 <rect x="232" y="392" width="560" height="300" rx="150" fill="none" stroke="rgba(255,255,255,.25)" stroke-width="4"/>
 <circle cx="642" cy="542" r="118" fill="url(#knob)"/>
 </svg>`;
+const ICON_OFF = ICON
+  .replace(/<rect x="100" y="100" width="824" height="824" fill="url\(#glow\)"\/>/, '')
+  .replace(/<rect x="506"[^>]*\/>\s*<rect x="509"[^>]*\/>/, '')
+  .replace('<rect x="232" y="392" width="560" height="300" rx="150" fill="#3d5cff" opacity=".55" filter="url(#blur)"/>', '')
+  .replace('fill="url(#pill)"', 'fill="#2a2e3a"')
+  .replace('<circle cx="642"', '<circle cx="382"');
 const tray = (on) => on
   ? `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 44 44"><defs><mask id="m"><rect width="44" height="44" fill="#fff"/><circle cx="29" cy="22" r="6" fill="#000"/></mask></defs><rect x="5" y="12" width="34" height="20" rx="10" fill="#000" mask="url(#m)"/></svg>`
   : `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 44 44"><rect x="6.5" y="13.5" width="31" height="17" rx="8.5" fill="none" stroke="#000" stroke-width="3"/><circle cx="15" cy="22" r="4.5" fill="#000"/></svg>`;
@@ -41,6 +47,7 @@ app.disableHardwareAcceleration();
 app.on('window-all-closed', () => {});
 app.whenReady().then(async () => {
   await render(ICON, 1024, path.join(out, 'icon.png'));
+  await render(ICON_OFF, 1024, path.join(out, 'iconOff.png'));
   await render(tray(false), 44, path.join(out, 'trayTemplate@2x.png'));
   await render(tray(false), 22, path.join(out, 'trayTemplate.png'));
   await render(tray(true), 44, path.join(out, 'trayOnTemplate@2x.png'));

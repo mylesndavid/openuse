@@ -17,6 +17,7 @@ class Desktop {
   constructor({ helperPath, onPointer }) {
     this.helperPath = helperPath;
     this.onPointer = onPointer || (() => {});
+    this.ownCursor = true; // agent gets a drawn cursor; the user's pointer snaps back after clicks
     this.proc = null;
     this.seq = 0;
     this.waiting = new Map();
@@ -109,7 +110,19 @@ class Desktop {
   }
 
   async run(tool, args) {
+    args = args || {};
     const display = Number(args.display || 1);
+    // Never let a malformed call reach the real screen.
+    const need = (...keys) => {
+      const bad = keys.filter((k) => args[k] === undefined || args[k] === null || args[k] === '' || !Number.isFinite(Number(args[k])));
+      if (bad.length) throw new Error(`${tool} needs numeric ${bad.join(' and ')} (screenshot coordinates). Nothing was done.`);
+    };
+    if (tool === 'click' || tool === 'move_mouse') need('x', 'y');
+    if (tool === 'drag') need('from_x', 'from_y', 'to_x', 'to_y');
+    if (tool === 'scroll' && (args.x !== undefined || args.y !== undefined)) need('x', 'y');
+    if (tool === 'type_text' && (args.text === undefined || args.text === null)) throw new Error('type_text needs text. Nothing was done.');
+    if (tool === 'press_keys' && !args.keys) throw new Error('press_keys needs keys, like "cmd+c". Nothing was done.');
+    if (!Number.isInteger(display) || display < 1 || display > this.displays().length) throw new Error(`No display ${args.display}. This computer has ${this.displays().length}.`);
     const after = async (note, extra = {}) => {
       if (!args.screenshot) return { content: [{ type: 'text', text: note }], ...extra };
       await sleep(350);
@@ -119,13 +132,15 @@ class Desktop {
 
     switch (tool) {
       case 'screenshot': {
+        this.onPointer({ kind: 'look', display: this.displays()[display - 1] || this.displays()[0] });
         const s = await this.screenshotContent(display);
         return { content: s.content, shot: s.shot };
       }
       case 'click': {
         const p = this.toGlobal(args.x, args.y, display);
         this.onPointer({ kind: 'click', ...p });
-        await this.send('click', { x: p.x, y: p.y, button: args.button || 'left', clicks: args.clicks || 1, modifiers: args.modifiers || [] });
+        if (this.ownCursor) await sleep(380); // let the drawn cursor arrive first
+        await this.send('click', { x: p.x, y: p.y, button: args.button || 'left', clicks: args.clicks || 1, modifiers: args.modifiers || [], restore: this.ownCursor });
         return after(`Clicked ${args.button || 'left'}${(args.clicks || 1) > 1 ? ` ×${args.clicks}` : ''} at (${args.x}, ${args.y}).`, { point: p });
       }
       case 'move_mouse': {
@@ -138,7 +153,8 @@ class Desktop {
         const a = this.toGlobal(args.from_x, args.from_y, display);
         const b = this.toGlobal(args.to_x, args.to_y, display);
         this.onPointer({ kind: 'drag', ...a, toX: b.x, toY: b.y });
-        await this.send('drag', { fromX: a.x, fromY: a.y, toX: b.x, toY: b.y });
+        if (this.ownCursor) await sleep(300);
+        await this.send('drag', { fromX: a.x, fromY: a.y, toX: b.x, toY: b.y, restore: this.ownCursor });
         return after(`Dragged from (${args.from_x}, ${args.from_y}) to (${args.to_x}, ${args.to_y}).`, { point: b });
       }
       case 'scroll': {
@@ -146,6 +162,8 @@ class Desktop {
         if (args.x !== undefined && args.y !== undefined) {
           Object.assign(req, this.toGlobal(args.x, args.y, display));
           this.onPointer({ kind: 'scroll', x: req.x, y: req.y });
+          req.restore = this.ownCursor;
+          if (this.ownCursor) await sleep(300);
         }
         await this.send('scroll', req);
         return after(`Scrolled dy=${req.dy} dx=${req.dx}.`);

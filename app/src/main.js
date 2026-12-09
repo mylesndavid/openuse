@@ -36,6 +36,8 @@ const defaults = () => ({
   cloud: { ownerKey: '', account: '' },
   builtin: { port: 7171, shareOnNetwork: false, ownerKey: '' },
   onboarded: false,
+  ownCursor: true,
+  appManagement: false, // macOS has no API to check this one; set when the user confirms
 });
 let config = defaults();
 try {
@@ -59,9 +61,10 @@ let offTimer = null;
 const thumbs = new Map(); // call id -> data URL
 const localLog = []; // calls run on this computer
 let lastShot = null; // { dataUrl, at, agent }
-let permissions = { accessibility: false, screenRecording: false };
+let permissions = { accessibility: false, screenRecording: false, automation: false, appManagement: false };
 
 const desktop = new Desktop({ helperPath: HELPER, onPointer: (p) => showOverlayPointer(p) });
+desktop.ownCursor = config.ownCursor !== false;
 const browser = new Browser({ profileDir: path.join(app.getPath('userData'), 'browser-profile') });
 
 const link = new Link({
@@ -158,6 +161,7 @@ async function runCall(msg) {
   pushToRenderer('activity:local', entry);
   try {
     const out = scope === 'desktop' ? await desktop.run(msg.tool, msg.args) : await browser.run(msg.tool, msg.args);
+    if (scope === 'browser') browser.windowBounds().then((b) => { if (b && b.left !== undefined) focusDisplayAt(b.left + (b.width || 0) / 2, b.top + (b.height || 0) / 2); });
     if (out.shot) {
       const thumb = nativeImage.createFromBuffer(out.shot.image).resize({ width: 480, quality: 'good' }).toDataURL();
       thumbs.set(msg.id, thumb);
@@ -211,57 +215,158 @@ function setEnabled(on, { minutes = null, reason = null } = {}) {
     if (reason) notify('Use is off', reason);
   }
   updateTray();
+  updateDockIcon();
   pushState();
 }
 
 // ---------------- Overlay ----------------
+// One transparent window per display. The ring shows only on the display the agent
+// is working on, and stays up for the whole session: it fades out after the agent
+// has been quiet for SESSION_IDLE_MS, or right away when Use turns off.
+const SESSION_IDLE_MS = 25_000;
+const overlays = new Map(); // display id -> BrowserWindow
 let overlayIdle = null;
-function createOverlay() {
-  const d = screen.getPrimaryDisplay();
-  overlay = new BrowserWindow({
-    x: d.bounds.x,
-    y: d.bounds.y,
-    width: d.bounds.width,
-    height: d.bounds.height,
-    title: 'Open Use Overlay',
-    transparent: true,
-    frame: false,
-    hasShadow: false,
-    focusable: false,
-    resizable: false,
-    movable: false,
-    show: false,
-    skipTaskbar: true,
-    enableLargerThanScreen: true,
+let activeDisplayId = null;
+let session = null; // { agent, label }
+
+function makeOverlay(d) {
+  const w = new BrowserWindow({
+    x: d.bounds.x, y: d.bounds.y, width: d.bounds.width, height: d.bounds.height,
+    title: 'Open Use Overlay', transparent: true, frame: false, hasShadow: false, focusable: false,
+    resizable: false, movable: false, show: false, skipTaskbar: true, enableLargerThanScreen: true,
     webPreferences: { preload: path.join(__dirname, 'preload-overlay.js') },
   });
-  overlay.setIgnoreMouseEvents(true);
-  overlay.setAlwaysOnTop(true, 'screen-saver');
-  overlay.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
-  overlay.setContentProtection(true); // never appears in screenshots the agent takes
-  overlay.loadFile(path.join(__dirname, 'renderer', 'overlay.html'));
-  overlay.webContents.on('render-process-gone', (_e, d) => {
-    console.warn('[open-use] overlay renderer gone:', d.reason);
-    setTimeout(() => overlay && !overlay.isDestroyed() && overlay.reload(), 500);
-  });
+  w.setIgnoreMouseEvents(true);
+  w.setAlwaysOnTop(true, 'screen-saver');
+  w.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  w.setContentProtection(true); // never appears in screenshots the agent takes
+  w.loadFile(path.join(__dirname, 'renderer', 'overlay.html'));
+  w.webContents.on('render-process-gone', () => setTimeout(() => !w.isDestroyed() && w.reload(), 500));
+  return w;
 }
-function showOverlay(agent, label) {
-  if (!config.overlay || !overlay) return;
-  if (!overlay.isVisible()) overlay.showInactive();
-  sendOverlay({ type: 'active', agent, label, shortcut: '⌘⇧esc' });
+function createOverlay() {
+  const ids = new Set();
+  for (const d of screen.getAllDisplays()) {
+    ids.add(d.id);
+    const w = overlays.get(d.id);
+    if (w && !w.isDestroyed()) w.setBounds(d.bounds);
+    else overlays.set(d.id, makeOverlay(d));
+  }
+  for (const [id, w] of overlays) if (!ids.has(id)) { if (!w.isDestroyed()) w.destroy(); overlays.delete(id); }
+  if (!ids.has(activeDisplayId)) activeDisplayId = screen.getPrimaryDisplay().id;
+}
+function sendTo(w, msg) {
+  try { if (w && !w.isDestroyed() && !w.webContents.isCrashed()) w.webContents.send('overlay', msg); } catch {}
+}
+function activeOverlay() { return overlays.get(activeDisplayId) || overlays.get(screen.getPrimaryDisplay().id); }
+function sendOverlay(msg) { sendTo(activeOverlay(), msg); }
+
+// Move the session to the display containing a global point.
+function focusDisplayAt(x, y) {
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+  const d = screen.getDisplayNearestPoint({ x: Math.round(x), y: Math.round(y) });
+  focusDisplay(d.id);
+}
+function focusDisplay(id) {
+  if (id === activeDisplayId || !overlays.has(id)) return;
+  const prev = activeOverlay();
+  activeDisplayId = id;
+  if (session && config.overlay) {
+    sendTo(prev, { type: 'idle' });
+    setTimeout(() => prev && !prev.isDestroyed() && prev !== activeOverlay() && prev.hide(), 500);
+    showOverlay(session.agent, session.label, true);
+  }
+}
+
+function showOverlay(agent, label, keepTimer = false) {
+  if (!config.overlay) return;
+  session = { agent, label };
+  const w = activeOverlay();
+  if (!w) return;
+  if (!w.isVisible()) w.showInactive();
+  sendTo(w, { type: 'active', agent, label, shortcut: '⌘⇧esc' });
+  if (keepTimer && overlayIdle) return;
   clearTimeout(overlayIdle);
-  overlayIdle = setTimeout(() => hideOverlay(), 4500);
+  overlayIdle = setTimeout(() => hideOverlay(), SESSION_IDLE_MS);
 }
 function showOverlayPointer(p) {
-  if (!overlay || !config.overlay) return;
-  const d = screen.getPrimaryDisplay().bounds;
-  const local = p.x !== undefined ? { ...p, x: p.x - d.x, y: p.y - d.y, toX: p.toX !== undefined ? p.toX - d.x : undefined, toY: p.toY !== undefined ? p.toY - d.y : undefined } : p;
-  sendOverlay({ type: 'pointer', ...local });
+  if (p.kind === 'look' && p.display) {
+    const d = screen.getAllDisplays().find((x) => x.bounds.x === p.display.x && x.bounds.y === p.display.y);
+    if (d) focusDisplay(d.id);
+  } else if (p.x !== undefined) {
+    focusDisplayAt(p.x, p.y);
+  }
+  if (!config.overlay) return;
+  const w = activeOverlay();
+  if (!w) return;
+  const b = screen.getAllDisplays().find((d) => d.id === activeDisplayId)?.bounds || screen.getPrimaryDisplay().bounds;
+  const local = p.x !== undefined ? { ...p, x: p.x - b.x, y: p.y - b.y, toX: p.toX !== undefined ? p.toX - b.x : undefined, toY: p.toY !== undefined ? p.toY - b.y : undefined } : p;
+  sendTo(w, { type: 'pointer', ...local, display: undefined });
 }
 function hideOverlay(now = false) {
-  if (!overlay) return;
-  sendOverlay({ type: 'idle' });
-  setTimeout(() => overlay && overlay.hide(), now ? 50 : 600);
+  clearTimeout(overlayIdle);
+  overlayIdle = null;
+  session = null;
+  for (const w of overlays.values()) {
+    sendTo(w, { type: 'idle' });
+    setTimeout(() => !w.isDestroyed() && !session && w.hide(), now ? 50 : 700);
+  }
+}
+
+// ---------------- Dock icon reflects Use ----------------
+function updateDockIcon() {
+  if (process.platform !== 'darwin') return;
+  const file = path.join(ASSETS, config.enabled ? 'icon.png' : 'iconOff.png');
+  if (fs.existsSync(file)) app.dock.setIcon(file);
+}
+
+// ---------------- Drag helper (next to System Settings) ----------------
+// A small floating tile with the Open Use icon, parked beside System Settings,
+// so the app can be dragged straight into a privacy list.
+let dragWin = null, dragFor = null, dragTimer = null;
+const appBundlePath = () => (app.isPackaged ? path.resolve(process.execPath, '../../..') : process.execPath.replace(/\/Contents\/MacOS\/.*$/, ''));
+async function settingsWindowBounds() {
+  for (let i = 0; i < 12; i++) {
+    const r = await desktop.send('windows').catch(() => null);
+    const w = r && (r.windows || []).find((x) => /^System Settings$|^System Preferences$/.test(x.app));
+    if (w) return w;
+    await new Promise((res) => setTimeout(res, 250));
+  }
+  return null;
+}
+async function showDragHelper(which) {
+  closeDragHelper();
+  dragFor = which;
+  const W = 310, H = which === 'appManagement' ? 112 : 96;
+  const sw = await settingsWindowBounds();
+  const area = screen.getDisplayNearestPoint(sw ? { x: sw.x, y: sw.y } : screen.getCursorScreenPoint()).workArea;
+  let x, y;
+  if (sw) {
+    x = sw.x + sw.width + 14;
+    if (x + W > area.x + area.width) x = sw.x - W - 14;
+    if (x < area.x) x = sw.x + sw.width - W - 20;
+    y = Math.min(sw.y + sw.height - H - 30, area.y + area.height - H - 10);
+  } else {
+    x = area.x + area.width - W - 24; y = area.y + area.height - H - 24;
+  }
+  dragWin = new BrowserWindow({
+    x: Math.round(x), y: Math.round(y), width: W, height: H, frame: false, transparent: true, resizable: false,
+    movable: true, alwaysOnTop: true, skipTaskbar: true, hasShadow: false, focusable: true, show: false,
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: false },
+  });
+  dragWin.setAlwaysOnTop(true, 'floating');
+  dragWin.setVisibleOnAllWorkspaces(true);
+  dragWin.loadFile(path.join(__dirname, 'renderer', 'drag.html'), { query: { which } });
+  dragWin.once('ready-to-show', () => dragWin && dragWin.showInactive());
+  dragWin.on('closed', () => { dragWin = null; });
+  clearTimeout(dragTimer);
+  dragTimer = setTimeout(closeDragHelper, 5 * 60_000);
+}
+function closeDragHelper() {
+  clearTimeout(dragTimer);
+  if (dragWin && !dragWin.isDestroyed()) dragWin.close();
+  dragWin = null;
+  dragFor = null;
 }
 
 // ---------------- Window ----------------
@@ -353,6 +458,7 @@ async function snapshotState() {
     lastShot,
     shortcut: '⌘⇧esc',
     onboarded: !!config.onboarded,
+    ownCursor: config.ownCursor !== false,
   };
 }
 
@@ -416,12 +522,35 @@ function freshStatus() {
     p.stdin.end(JSON.stringify({ id: 1, op: 'status' }) + '\n');
   });
 }
+// Runs in its own short-lived helper with a hard timeout, so an Apple Events check
+// that hangs (e.g. while a macOS prompt is open) can never block agent clicks.
+let autoBusy = false;
+function oneShot(op, args = {}, ms = 4000) {
+  return new Promise((resolve, reject) => {
+    const p = require('child_process').spawn(HELPER, [], { stdio: ['pipe', 'pipe', 'ignore'] });
+    let out = '';
+    const t = setTimeout(() => { p.kill('SIGKILL'); reject(new Error('timeout')); }, ms);
+    p.stdout.on('data', (d) => (out += d));
+    p.on('error', (e) => { clearTimeout(t); reject(e); });
+    p.on('close', () => { clearTimeout(t); try { resolve(JSON.parse(out.trim().split('\n').pop())); } catch (e) { reject(e); } });
+    p.stdin.end(JSON.stringify({ id: 1, op, ...args }) + '\n');
+  });
+}
+async function refreshAutomation(prompt = false) {
+  if (autoBusy) return;
+  autoBusy = true;
+  try {
+    const r = await oneShot('automation', { prompt }, prompt ? 120_000 : 4000);
+    if (r.automation !== null && r.automation !== undefined) permissions = { ...permissions, automation: !!r.automation };
+  } catch {} finally { autoBusy = false; }
+}
 async function refreshPermissions(opts) {
   try {
     const r = opts ? await desktop.permissions(opts) : await freshStatus();
-    permissions = { accessibility: !!r.accessibility, screenRecording: !!r.screenRecording };
+    permissions = { ...permissions, accessibility: !!r.accessibility, screenRecording: !!r.screenRecording, appManagement: !!config.appManagement };
   } catch {
     permissions = {
+      ...permissions,
       accessibility: systemPreferences.isTrustedAccessibilityClient(false),
       screenRecording: systemPreferences.getMediaAccessStatus('screen') === 'granted',
     };
@@ -488,15 +617,33 @@ ipcMain.handle('forget-device', async (_e, id) => { await api('DELETE', `/api/de
 ipcMain.handle('permissions', async (_e, which) => {
   if (which === 'accessibility') {
     await refreshPermissions({ prompt: true });
-    if (!permissions.accessibility) shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility');
+    if (!permissions.accessibility) { shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility'); showDragHelper('accessibility'); }
   } else if (which === 'screen') {
     await refreshPermissions({ requestScreen: true });
-    if (!permissions.screenRecording) shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture');
+    if (!permissions.screenRecording) { shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture'); showDragHelper('screen'); }
+  } else if (which === 'automation') {
+    await refreshAutomation(true); // shows macOS's own "Open Use wants to control System Events" prompt
+    if (!permissions.automation) shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_Automation');
+  } else if (which === 'appManagement') {
+    shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_AppBundles');
+    showDragHelper('appManagement');
+  } else if (which === 'appManagement:done') {
+    config.appManagement = true; saveConfig(); permissions.appManagement = true; closeDragHelper();
   } else {
     await refreshPermissions();
   }
   pushState();
   return permissions;
+});
+ipcMain.handle('drag-app', (e) => {
+  const icon = nativeImage.createFromPath(path.join(ASSETS, 'icon.png')).resize({ width: 64, height: 64 });
+  e.sender.startDrag({ file: appBundlePath(), icon });
+});
+ipcMain.handle('close-drag-helper', () => closeDragHelper());
+ipcMain.handle('set-own-cursor', (_e, on) => { config.ownCursor = !!on; desktop.ownCursor = !!on; saveConfig(); pushState(); });
+ipcMain.handle('create-invite', async (_e, body) => {
+  if (config.server.mode !== 'cloud') throw new Error('Invites need Open Use Cloud. Switch to Cloud in Settings, or create a key instead.');
+  return api('POST', '/api/invites', body || {});
 });
 ipcMain.handle('finish-onboarding', () => { config.onboarded = true; saveConfig(); pushState(); });
 ipcMain.handle('restart-app', () => { app.relaunch(); app.isQuitting = true; app.exit(0); });
@@ -540,9 +687,10 @@ app.on('will-quit', () => {
 
 app.whenReady().then(async () => {
   nativeTheme.themeSource = 'dark';
-  if (process.platform === 'darwin' && fs.existsSync(path.join(ASSETS, 'icon.png'))) app.dock.setIcon(path.join(ASSETS, 'icon.png'));
   createWindow();
   createOverlay();
+  updateDockIcon();
+  for (const ev of ['display-added', 'display-removed', 'display-metrics-changed']) screen.on(ev, () => createOverlay());
   tray = new Tray(trayIcon(config.enabled));
   tray.on('click', () => tray.popUpContextMenu());
   updateTray();
@@ -560,22 +708,26 @@ app.whenReady().then(async () => {
   await refreshPermissions();
   await connect();
   setInterval(pushState, 5000);
+  let lastAutoCheck = 0;
   const pollPerms = async () => {
     const before = { ...permissions };
     await refreshPermissions();
     const gained = [];
     if (permissions.accessibility && !before.accessibility) gained.push('Accessibility');
     if (permissions.screenRecording && !before.screenRecording) gained.push('Screen Recording');
+    if (Date.now() - lastAutoCheck > 6000) { lastAutoCheck = Date.now(); refreshAutomation(false); }
+    if (permissions.automation && !before.automation) gained.push('Automation');
+    if (dragFor && ((dragFor === 'accessibility' && permissions.accessibility) || (dragFor === 'screen' && permissions.screenRecording))) closeDragHelper();
     if (gained.length) {
       desktop.stop(); // restart the input helper so it picks up the new access
       pushToRenderer('perm-granted', gained);
       if (win && !win.isDestroyed()) { win.show(); app.focus({ steal: true }); }
     }
-    if (gained.length || before.accessibility !== permissions.accessibility || before.screenRecording !== permissions.screenRecording) pushState();
+    if (gained.length || ['accessibility', 'screenRecording', 'automation'].some((k) => before[k] !== permissions[k])) pushState();
   };
   // Check often while something is missing, rarely once everything is allowed.
   (function loop() {
-    pollPerms().finally(() => setTimeout(loop, permissions.accessibility && permissions.screenRecording ? 15000 : 1500));
+    pollPerms().finally(() => setTimeout(loop, permissions.accessibility && permissions.screenRecording && permissions.automation ? 15000 : 1500));
   })();
 
   // Dev hook: render the UI to a PNG without a visible display (used for design QA).
@@ -584,6 +736,13 @@ app.whenReady().then(async () => {
     setTimeout(async () => {
       if (process.env.OPEN_USE_EVAL) fs.writeFileSync(path.join(dir, 'eval.json'), JSON.stringify(await win.webContents.executeJavaScript(process.env.OPEN_USE_EVAL)));
       for (const view of (list || 'computer').split(',')) {
+        if (view === 'drag') {
+          await showDragHelper('appManagement');
+          await new Promise((r) => setTimeout(r, 1500));
+          if (dragWin) fs.writeFileSync(path.join(dir, 'drag.png'), (await dragWin.webContents.capturePage()).toPNG());
+          closeDragHelper();
+          continue;
+        }
         await win.webContents.executeJavaScript(`window.__go && window.__go(${JSON.stringify(view)})`);
         await new Promise((r) => setTimeout(r, 1200));
         const img = await win.webContents.capturePage();

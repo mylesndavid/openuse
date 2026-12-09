@@ -110,6 +110,18 @@ class Browser {
     ].join('\n');
   }
 
+  // Find the target fast and say what to do when it isn't there.
+  async _find(page, args) {
+    const loc = this._locator(page, args);
+    try {
+      await loc.waitFor({ state: 'visible', timeout: 2500 });
+    } catch {
+      const what = args.ref !== undefined && args.ref !== null ? `Element [${args.ref}]` : args.selector ? `Selector ${args.selector}` : `Text “${args.text}”`;
+      throw new Error(`${what} isn’t on the page anymore. Take a new browser_snapshot and use a current element number.`);
+    }
+    return loc;
+  }
+
   _locator(page, args) {
     if (args.ref !== undefined && args.ref !== null) return page.locator(`[data-ou-ref="${Number(args.ref)}"]`).first();
     if (args.selector) return page.locator(args.selector).first();
@@ -128,6 +140,7 @@ class Browser {
     switch (tool) {
       case 'browser_open': {
         await this._ctx();
+        if (!args.url) throw new Error('browser_open needs a url.');
         let url = String(args.url);
         if (!/^[a-z]+:/i.test(url)) url = 'https://' + url;
         const page = args.new_tab ? await this.context.newPage() : await this._page();
@@ -142,15 +155,16 @@ class Browser {
         return text(await this.snapshotText());
       case 'browser_click': {
         const page = await this._page();
-        await this._locator(page, args).click({ timeout: 10_000 });
+        await (await this._find(page, args)).click({ timeout: 6000 });
         await page.waitForLoadState('domcontentloaded', { timeout: 5000 }).catch(() => {});
         await sleep(400);
         return { ...text(`Clicked. Now on: ${page.url()}\n\n${await this.snapshotText()}`), shot: await this._shot() };
       }
       case 'browser_type': {
         const page = await this._page();
-        const loc = this._locator(page, args);
-        await loc.fill(String(args.text), { timeout: 10_000 });
+        if (args.text === undefined || args.text === null) throw new Error('browser_type needs text.');
+        const loc = await this._find(page, { ...args, text: args.ref !== undefined || args.selector ? undefined : args.target_text });
+        await loc.fill(String(args.text), { timeout: 6000 });
         if (args.submit) {
           await loc.press('Enter');
           await page.waitForLoadState('domcontentloaded', { timeout: 8000 }).catch(() => {});
@@ -202,6 +216,17 @@ class Browser {
       default:
         throw new Error(`Unknown browser tool ${tool}`);
     }
+  }
+
+  // Screen bounds of the agent's Chrome window (for the overlay).
+  async windowBounds() {
+    try {
+      if (!this.context || !this.page) return null;
+      const cdp = await this.context.newCDPSession(this.page);
+      const { bounds } = await cdp.send('Browser.getWindowForTarget');
+      await cdp.detach().catch(() => {});
+      return bounds;
+    } catch { return null; }
   }
 
   async stop() {

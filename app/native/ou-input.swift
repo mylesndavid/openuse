@@ -219,15 +219,24 @@ while let line = readLine() {
             glide(to: p)
             reply(id, true)
         case "click":
-            glide(to: p)
-            usleep(30_000)
+            // restore: the agent has its own (drawn) cursor; the real pointer jumps
+            // in for the click and goes straight back to where the user left it.
+            let restore = (req["restore"] as? Bool) == true
+            let home = currentPos()
+            if restore { move(to: p); usleep(12_000) } else { glide(to: p); usleep(30_000) }
             click(at: p, button: req["button"] as? String ?? "left", count: Int(num(req["clicks"], 1)), mods: req["modifiers"] as? [String] ?? [])
+            if restore { usleep(15_000); CGWarpMouseCursorPosition(home); move(to: home) }
             reply(id, true)
         case "drag":
+            let home = currentPos()
             drag(from: CGPoint(x: num(req["fromX"]), y: num(req["fromY"])), to: CGPoint(x: num(req["toX"]), y: num(req["toY"])))
+            if (req["restore"] as? Bool) == true { usleep(15_000); CGWarpMouseCursorPosition(home); move(to: home) }
             reply(id, true)
         case "scroll":
-            if req["x"] != nil { glide(to: p) }
+            let home = currentPos()
+            let restore = (req["restore"] as? Bool) == true
+            defer { if restore && req["x"] != nil { CGWarpMouseCursorPosition(home); move(to: home) } }
+            if req["x"] != nil { if restore { move(to: p); usleep(12_000) } else { glide(to: p) } }
             let dy = num(req["dy"]), dx = num(req["dx"])
             let n = Int(max(abs(dy), abs(dx)).rounded())
             for _ in 0..<max(1, n) {
@@ -244,6 +253,25 @@ while let line = readLine() {
             reply(id, true)
         case "windows":
             reply(id, true, ["windows": windows()])
+        case "automation":
+            // Automation (Apple Events) permission for System Events.
+            let ask = (req["prompt"] as? Bool) == true
+            // Only launch System Events when we are about to ask; a status check never blocks on it.
+            if NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.systemevents").isEmpty {
+                if !ask { reply(id, true, ["automation": NSNull(), "code": -600]); continue }
+                let u = URL(fileURLWithPath: "/System/Library/CoreServices/System Events.app")
+                let cfg = NSWorkspace.OpenConfiguration(); cfg.activates = false; cfg.hides = true
+                let sem = DispatchSemaphore(value: 0)
+                NSWorkspace.shared.openApplication(at: u, configuration: cfg) { _, _ in sem.signal() }
+                _ = sem.wait(timeout: .now() + 3)
+                usleep(300_000)
+            }
+            var target = AEAddressDesc()
+            let bid = "com.apple.systemevents"
+            _ = bid.withCString { AECreateDesc(typeApplicationBundleID, $0, strlen($0), &target) }
+            let st = AEDeterminePermissionToAutomateTarget(&target, typeWildCard, typeWildCard, ask)
+            AEDisposeDesc(&target)
+            reply(id, true, ["automation": st == noErr, "code": Int(st)])
         case "frontmost":
             // NSWorkspace.frontmostApplication goes stale in a run-loop-less helper,
             // so read the front-most normal window from the window server instead.

@@ -182,6 +182,7 @@ function capabilitiesCard(c) {
     <div class="card-h">What agents can use</div>
     ${row('desktop', 'computer', 'Desktop', 'Screen, pointer and keyboard')}
     ${row('browser', 'globe', 'Browser', 'A separate Chrome profile')}
+    ${self ? `<div class="row"><div class="tile">${icon('pointer')}</div><div class="grow"><div class="t">Agent gets its own cursor</div><div class="d">Your pointer stays where you left it</div></div><button class="tog ${S.ownCursor ? 'on' : ''}" data-act="own-cursor"></button></div>` : ''}
     ${self ? `<div class="row"><div class="tile">${icon('sparkle')}</div><div class="grow"><div class="t">Show when an agent is working</div><div class="d">Glowing edge and live caption</div></div><button class="tog ${S.overlay ? 'on' : ''}" data-act="overlay"></button></div>` : ''}
   </div>`;
 }
@@ -339,8 +340,9 @@ function agentsView() {
   <div class="page" data-key="agents">
     <div style="display:flex;align-items:flex-end;gap:16px">
       <div style="flex:1"><h1>Every agent can now <em>use</em> your computer.</h1><p class="lede" style="margin-bottom:0">Pick one, get a key, paste it in. It works from wherever the agent runs: cloud, terminal, IDE, phone.</p></div>
-      <button class="btn primary" data-act="new-key">${icon('plus', 14)} New agent key</button>
+      <button class="btn" data-act="new-key">${icon('key', 14)} New key</button>
     </div>
+    <div style="margin-top:22px">${inviteCard()}</div>
 
     <h2>Connect <span class="aside">${AGENTS.length} agents and anything that speaks MCP</span></h2>
     ${agentWall()}
@@ -352,7 +354,7 @@ function agentsView() {
           ? tokens
               .map(
                 (t) => `<div class="key-row">
-          <div class="n">${aico(agentFor(t.name), 32)}<div><div>${esc(t.name)}</div><code>${esc(t.prefix)}••••••••</code></div></div>
+          <div class="n">${aico(agentFor(t.name), 32)}<div><div>${esc(t.name)}${t.via === 'invite' ? ' <span class="opt">self-named</span>' : ''}</div><code>${esc(t.prefix)}••••••••</code></div></div>
           <div style="display:flex;gap:5px">${t.scopes.map((s) => `<span class="scope">${icon(s === 'desktop' ? 'computer' : 'globe', 11)} ${s === 'desktop' ? 'Desktop' : 'Browser'}</span>`).join('')}</div>
           <div class="when">${t.lastUsedAt ? `Used ${ago(t.lastUsedAt)}` : 'Not used yet'}<div style="color:var(--faint)">${t.calls || 0} actions</div></div>
           <button class="btn sm ghost" data-act="revoke" data-id="${esc(t.id)}" data-name="${esc(t.name)}">Revoke</button>
@@ -473,35 +475,40 @@ function newKeyModal() {
 }
 
 // ---------------- Onboarding ----------------
+// [which, state key, icon, title, why, required]
 const PERMS = [
-  ['accessibility', 'accessibility', 'pointer', 'Accessibility', 'So agents can click and type.'],
-  ['screen', 'screenRecording', 'camera', 'Screen Recording', 'So agents can see the screen.'],
+  ['accessibility', 'accessibility', 'pointer', 'Accessibility', 'So agents can click and type.', true],
+  ['screen', 'screenRecording', 'camera', 'Screen Recording', 'So agents can see the screen.', true],
+  ['automation', 'automation', 'app', 'Control apps', 'So agents can drive apps like Finder, Safari and Mail.', false],
+  ['appManagement', 'appManagement', 'download', 'App Management', 'So agents can install and update apps for you.', false],
 ];
 const permsOk = () => S.permissions.accessibility && S.permissions.screenRecording;
 
 function permStep() {
   const done = PERMS.filter((p) => S.permissions[p[1]]).length;
-  const rows = PERMS.map(([which, key, ic, t, d], i) => {
+  const reqDone = permsOk();
+  const rows = PERMS.map(([which, key, ic, t, d, required], i) => {
     const ok = S.permissions[key];
     const wait = !ok && ui.waiting[which];
+    const waitText = which === 'automation' ? 'Click OK on the macOS prompt, or turn on System Events under Open Use.' : which === 'appManagement' ? 'Drag Open Use into the list (or flip its switch), then tell us here.' : 'In System Settings, turn on <b>Open Use</b>. This updates by itself.';
     return `<div class="perm ${ok ? 'ok' : wait ? 'wait' : ''}" data-key="perm-${which}">
       <div class="perm-n">${ok ? `<span class="perm-check">${icon('check', 18)}</span>` : i + 1}</div>
       <div class="grow">
-        <div class="t">${t}</div>
-        <div class="d">${ok ? 'Allowed' : wait ? `In System Settings, turn on <b>Open Use</b>. This updates by itself.` : d}</div>
+        <div class="t">${t}${required ? '' : ' <span class="opt">Optional</span>'}</div>
+        <div class="d">${ok ? 'Allowed' : wait ? waitText : d}</div>
         ${wait && which === 'screen' ? `<div class="perm-help">Turned it on and still waiting? <button class="link" data-act="restart">Reopen Open Use</button></div>` : ''}
       </div>
-      ${ok ? `<span class="perm-done">${icon('check', 14)} Done</span>` : wait ? `<span class="perm-spin"><span class="spinner"></span>Waiting…</span><button class="btn sm ghost" data-act="grant" data-which="${which}">Open again</button>` : `<button class="btn primary" data-act="grant" data-which="${which}">Allow</button>`}
+      ${ok ? `<span class="perm-done">${icon('check', 14)} Done</span>` : wait && which === 'appManagement' ? `<button class="btn sm ghost" data-act="grant" data-which="${which}">Open again</button><button class="btn sm primary" data-act="appmgmt-done">I turned it on</button>` : wait ? `<span class="perm-spin"><span class="spinner"></span>Waiting…</span><button class="btn sm ghost" data-act="grant" data-which="${which}">Open again</button>` : `<button class="btn ${required ? 'primary' : ''}" data-act="grant" data-which="${which}">Allow</button>`}
     </div>`;
   }).join('');
   return `<div class="ob-step" data-key="ob-1">
     <h1>Let Open Use control this Mac</h1>
-    <p class="lede">macOS asks for two things. Click Allow, then flip the switch next to Open Use in System Settings.</p>
+    <p class="lede">Click Allow on each. When System Settings opens, drag the Open Use tile that appears next to it into the list, or flip its switch.</p>
     <div class="perms">${rows}</div>
-    <div class="ob-hint">${done === 2 ? `<span class="ok">${icon('check', 14)} All set</span>` : `<span class="mock-row">${mark(18)}<span>Open Use</span><span class="mini-sw on"></span></span><span>This is what you’re looking for in System Settings.</span>`}</div>
+    <div class="ob-hint">${done === PERMS.length ? `<span class="ok">${icon('check', 14)} All set</span>` : `<span class="mock-row">${mark(18)}<span>Open Use</span><span class="mini-sw on"></span></span><span>This is what you’re looking for in System Settings.</span>`}</div>
     <div class="ob-foot">
-      <span class="muted mono" style="font-size:12px">${done} of 2 allowed</span>
-      ${done === 2 ? `<button class="btn primary lg" data-act="ob-next">Continue ${icon('chevronRight', 14)}</button>` : `<button class="btn ghost" data-act="ob-next">Skip for now</button>`}
+      <span class="muted mono" style="font-size:12px">${done} of ${PERMS.length} allowed</span>
+      ${reqDone ? `<button class="btn primary lg" data-act="ob-next">Continue ${icon('chevronRight', 14)}</button>` : `<button class="btn ghost" data-act="ob-next">Skip for now</button>`}
     </div>
   </div>`;
 }
@@ -524,7 +531,9 @@ function onboarding() {
     const keys = S.tokens;
     body = `<div class="ob-step" data-key="ob-2">
       <h1>Connect your first agent</h1>
-      <p class="lede">Pick one. You get a key and a line to paste into it.</p>
+      <p class="lede">Paste one prompt into any agent. It sets itself up, names itself, and shows up here.</p>
+      ${inviteCard()}
+      <h2 style="margin-top:28px">Or pick one and set it up yourself</h2>
       ${keys.length ? `<div class="ob-connected">${keys.slice(0, 4).map((t) => `<span class="pill">${aico(agentFor(t.name), 20)}${esc(t.name)} ${icon('check', 12)}</span>`).join('')}</div>` : ''}
       ${agentWall(14, 'connect')}
       <div class="ob-foot">
@@ -534,6 +543,39 @@ function onboarding() {
     </div>`;
   }
   return `<div class="ob"><div class="ob-drag"></div><div class="ob-glow"></div>${ui.obOpen ? `<button class="icon-btn ob-x" data-act="ob-close" title="Close">${icon('x', 16)}</button>` : ''}${dots}${body}</div>`;
+}
+
+function invitePrompt(inv) {
+  const origin = inv.url.replace(/\/claim\/.*$/, '');
+  return `Connect yourself to my computer with Open Use, so you can see my screen and use my apps and browser.
+
+1. Pick a short name for yourself (like "Claude Code" or "Devin").
+2. Claim your key. This link works once and expires in 1 hour:
+   curl -s -X POST ${inv.url} -H "Content-Type: application/json" -d '{"name":"YOUR NAME"}'
+3. The response has "key". It is shown only once: save it right away as a secret (OPEN_USE_KEY).
+4. Add the MCP server ${origin}/mcp with the header "Authorization: Bearer <key>". The response includes the exact Claude Code command and JSON config.
+5. Check it works: call list_computers, then screenshot.
+
+Full guide (reading it doesn't use up the link): ${inv.url}
+Terminal shortcut: curl -fsSL ${origin}/setup.sh | sh -s -- ${inv.code} "YOUR NAME"`;
+}
+
+function inviteCard() {
+  const inv = ui.invite;
+  if (S.server.mode !== 'cloud') return `<div class="card invite"><div class="row"><div class="tile">${icon('link')}</div><div class="grow"><div class="t">Invites need Open Use Cloud</div><div class="d">Switch to Cloud in Settings, or set an agent up with a key below.</div></div></div></div>`;
+  if (!inv) {
+    return `<div class="card invite" data-key="invite-empty"><div class="invite-cta">
+      <div class="stack">${['claude', 'codex', 'devin', 'cursor', 'chatgpt'].map((id) => aico(agentById(id), 30)).join('')}</div>
+      <div class="grow"><div class="t">Invite an agent</div><div class="d">Get a one-time link and a prompt. The agent claims its own key, so you never copy secrets around.</div></div>
+      <button class="btn primary" data-act="invite">${ui.inviteBusy ? 'Creating…' : `${icon('sparkle', 14)} Create invite`}</button>
+    </div></div>`;
+  }
+  const claimed = S.tokens.find((t) => t.via === 'invite' && t.createdAt >= inv.createdAt);
+  return `<div class="card invite" data-key="invite-${esc(inv.id)}">
+    <div class="invite-h">${claimed ? `<span class="ok">${icon('check', 14)} ${esc(claimed.name)} connected</span>` : `<span class="perm-spin"><span class="spinner"></span>Waiting for an agent to claim it</span>`}<span class="muted mono" style="margin-left:auto;font-size:11.5px">one use · expires ${new Date(inv.expiresAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}</span></div>
+    <pre class="code prompt">${esc(invitePrompt(inv))}</pre>
+    <div class="invite-f"><button class="btn primary" data-act="copy-invite">${icon('copy', 13)} Copy prompt</button><button class="btn ghost" data-act="copy" data-text="${esc(inv.url)}">${icon('link', 13)} Copy link only</button><button class="btn ghost" data-act="invite" style="margin-left:auto">New invite</button></div>
+  </div>`;
 }
 
 function permBanner() {
@@ -604,6 +646,7 @@ window.__go = (v) => {
   if (v === 'new-key') return openNewKey();
   if (v === 'close-modal') { ui.modal = null; render.force = true; return render(); }
   if (/^ob\d$/.test(v)) { ui.obOpen = true; ui.ob = Number(v[2]); render.force = true; return render(); }
+  if (v === 'invite-demo') { window.__freeze = true; ui.obOpen = true; ui.ob = 2; ui.invite = { id: 'inv_demo', code: 'oui_demoAccount1_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx', url: 'https://openuse.sh/claim/oui_demoAccount1_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx', expiresAt: Date.now() + 3600e3, createdAt: Date.now() }; render.force = true; return render(); }
   if (v === 'wait') { window.__freeze = true; ui.waiting = { accessibility: true, screen: true }; S.permissions = { accessibility: true, screenRecording: false }; ui.waiting.accessibility = false; render.force = true; return render(); }
   if (v === 'enable') return window.ou.setEnabled(true);
   if (v === 'disable') return window.ou.setEnabled(false);
@@ -661,6 +704,19 @@ root.addEventListener('click', async (e) => {
         return;
       }
       case 'restart': return window.ou.restart();
+      case 'appmgmt-done': await window.ou.permissions('appManagement:done'); delete ui.waiting.appManagement; S.permissions.appManagement = true; toast('App Management allowed'); render.force = true; return render();
+      case 'own-cursor': await window.ou.setOwnCursor(!S.ownCursor); return;
+      case 'invite': {
+        ui.inviteBusy = true; render.force = true; render();
+        try {
+          const r = await window.ou.createInvite({});
+          ui.invite = { ...r, createdAt: Date.now() };
+          await window.ou.copy(invitePrompt(ui.invite));
+          toast('Invite prompt copied. Paste it into any agent', 'copy');
+        } finally { ui.inviteBusy = false; render.force = true; render(); }
+        return;
+      }
+      case 'copy-invite': return copy(invitePrompt(ui.invite), 'Prompt copied');
       case 'ob-next': ui.ob = Math.min(2, ui.ob + 1); if (ui.obOpen && ui.ob === 2) { ui.obOpen = false; } render.force = true; return render();
       case 'ob-back': ui.ob = Math.max(0, ui.ob - 1); render.force = true; return render();
       case 'ob-finish': await window.ou.finishOnboarding(); S.onboarded = true; ui.obOpen = false; render.keepScroll = false; render.force = true; return render();
@@ -757,10 +813,18 @@ document.addEventListener('keydown', (e) => {
 });
 
 // ---------------- Boot ----------------
-window.ou.onState((s) => { if (!window.__freeze) { S = s; render(); } });
+let knownTokens = null;
+window.ou.onState((s) => {
+  if (window.__freeze) return;
+  const ids = new Set((s.tokens || []).map((t) => t.id));
+  if (knownTokens) for (const t of s.tokens || []) if (!knownTokens.has(t.id) && t.via === 'invite') toast(`${t.name} connected itself`, 'check');
+  if (!s.server?.error) knownTokens = ids;
+  S = s;
+  render();
+});
 window.ou.onLocalActivity(() => {});
 window.ou.onPermGranted((names) => {
-  for (const n of names) delete ui.waiting[n === 'Accessibility' ? 'accessibility' : 'screen'];
+  for (const n of names) delete ui.waiting[n === 'Accessibility' ? 'accessibility' : n === 'Automation' ? 'automation' : 'screen'];
   toast(`${names.join(' and ')} allowed`, 'check');
   if (ui.obOpen && S && permsOk()) setTimeout(() => { ui.obOpen = false; render.force = true; render(); }, 1400);
 });
