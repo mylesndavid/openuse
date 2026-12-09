@@ -61,7 +61,7 @@ const TOOLS = [
   {
     name: 'scroll',
     scope: 'desktop',
-    description: 'Scroll at a point. Positive dy scrolls down, positive dx scrolls right. Units are lines.',
+    description: 'Scroll at a point (x, y from the latest screenshot). Without x and y it scrolls wherever the pointer is. Positive dy scrolls down, positive dx scrolls right. Units are lines; default dy 5.',
     inputSchema: {
       type: 'object',
       properties: { ...computerArg, x: point('X (defaults to current pointer)'), y: point('Y'), dx: { type: 'number', default: 0 }, dy: { type: 'number', default: 5 }, screenshot: { type: 'boolean' } },
@@ -101,7 +101,7 @@ const TOOLS = [
   {
     name: 'batch',
     scope: null,
-    description: 'Run several steps in one call (up to 30), e.g. desktop_click then desktop_wait, or press_keys then type_text. Each step is { "tool": name, "args": {...} } using any other tool. Stops at the first failure unless stop_on_error is false. Set screenshot to true to get one screenshot at the end.',
+    description: 'Run several steps in one call (up to 30), e.g. desktop_click then desktop_wait, or press_keys then type_text. Each step is { "tool": name, "args": {...} } using any other tool except list_computers and batch. Stops at the first failure unless stop_on_error is false. Set screenshot to true to get one screenshot at the end.',
     inputSchema: {
       type: 'object',
       required: ['steps'],

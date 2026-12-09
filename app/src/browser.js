@@ -117,8 +117,9 @@ class Browser {
     try {
       await loc.waitFor({ state: 'visible', timeout: 2500 });
     } catch {
-      const what = args.ref !== undefined && args.ref !== null ? `Element [${args.ref}]` : args.selector ? `Selector ${args.selector}` : `Text “${args.text}”`;
-      throw new Error(`${what} isn’t on the page anymore. Take a new browser_snapshot and use a current element number.`);
+      if (args.ref !== undefined && args.ref !== null) throw new Error(`Element [${args.ref}] isn’t on the page anymore (the page changed since that snapshot). Take a new browser_snapshot and use a current element number.`);
+      if (args.selector) throw new Error(`Nothing visible matches the selector ${args.selector}. Take a browser_snapshot to see what’s on the page.`);
+      throw new Error(`No visible element with the text “${args.text}” on this page. Take a browser_snapshot to see what’s there.`);
     }
     return loc;
   }

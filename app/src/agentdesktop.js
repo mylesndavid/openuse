@@ -114,12 +114,36 @@ class AgentDesktop {
     await this._start();
     const timeout = Math.min(Math.max(Number(clean.timeout_ms || clean.timeout || 0) + 15_000, 45_000), 85_000);
     const r = await this._rpc('tools/call', { name, arguments: clean }, timeout);
-    return r; // { content: [...], isError? }
+    return trimLists(name, clean, r); // { content: [...], isError? }
   }
 
   stop() {
     if (this.proc) try { this.proc.kill(); } catch {}
   }
+}
+
+// Unfiltered window/app lists run to 50K+ characters (helper windows, background
+// processes). By default keep what a person can see and use; say what was left out.
+function trimLists(name, args, r) {
+  if (r.isError || (name !== 'desktop_list_windows' && name !== 'desktop_list_apps') || args.app) return r;
+  try {
+    const c = (r.content || []).find((x) => x.type === 'text');
+    const env = JSON.parse(c.text);
+    const list = Array.isArray(env.data) ? env.data : env.data?.apps || env.data?.windows;
+    if (!Array.isArray(list)) return r;
+    let keep;
+    if (name === 'desktop_list_windows') {
+      keep = list.filter((w) => w.visible !== false && (w.title || '').trim() && (!w.bounds || (w.bounds.width >= 120 && w.bounds.height >= 80)));
+      keep = keep.slice(0, 60);
+    } else {
+      keep = list.filter((a) => a.presentation !== 'background' && a.presentation !== 'accessory');
+    }
+    const omitted = list.length - keep.length;
+    if (Array.isArray(env.data)) env.data = keep; else if (env.data.apps) env.data.apps = keep; else env.data.windows = keep;
+    if (omitted > 0) env.data_note = `${omitted} ${name === 'desktop_list_windows' ? 'small, hidden or untitled windows' : 'background processes'} left out. Pass app to see everything for one app.`;
+    c.text = JSON.stringify(env);
+  } catch {}
+  return r;
 }
 
 module.exports = { AgentDesktop };

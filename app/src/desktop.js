@@ -134,6 +134,15 @@ class Desktop {
     if (tool === 'type_text' && (args.text === undefined || args.text === null)) throw new Error('type_text needs text. Nothing was done.');
     if (tool === 'press_keys' && !args.keys) throw new Error('press_keys needs keys, like "cmd+c". Nothing was done.');
     if (!Number.isInteger(display) || display < 1 || display > this.displays().length) throw new Error(`No display ${args.display}. This computer has ${this.displays().length}.`);
+    // Coordinates must land inside that display's screenshot. Never send input off-screen.
+    const dd = this.displays()[display - 1];
+    const fr = this.frames.get(display) || { width: widthFor(dd), height: Math.round(widthFor(dd) * dd.height / dd.width) };
+    const inside = (xk, yk) => {
+      const x = Number(args[xk]), y = Number(args[yk]);
+      if (x < 0 || y < 0 || x >= fr.width || y >= fr.height) throw new Error(`(${x}, ${y}) is outside display ${display}, whose screenshot is ${fr.width}×${fr.height}. Nothing was done. Use coordinates from the latest screenshot of that display.`);
+    };
+    if (tool === 'click' || tool === 'move_mouse' || (tool === 'scroll' && args.x !== undefined)) inside('x', 'y');
+    if (tool === 'drag') { inside('from_x', 'from_y'); inside('to_x', 'to_y'); }
     const after = async (note, extra = {}) => {
       if (!args.screenshot) return { content: [{ type: 'text', text: note }], ...extra };
       await sleep(350);
