@@ -115,12 +115,6 @@ const Switch = ({ on, w = 200, h = 110 }) => {
 };
 
 // ---------- S1: intro
-const Intro = () => (
-  <AbsoluteFill style={{ alignItems: 'center', justifyContent: 'center' }}>
-    <Sequence durationInFrames={48} layout="none"><AbsoluteFill style={{ alignItems: 'center', justifyContent: 'center' }}><Words text="Every agent. Anywhere." start={4} size={140} out={36} /></AbsoluteFill></Sequence>
-    <Sequence from={44} layout="none"><AbsoluteFill style={{ alignItems: 'center', justifyContent: 'center' }}><Words text="Can now use your computer." start={0} size={140} accent={['use']} out={42} /></AbsoluteFill></Sequence>
-  </AbsoluteFill>
-);
 
 // ---------- S2: the app, switch on
 const AppScene = () => {
@@ -474,7 +468,7 @@ const ChatGPTUI = ({ f, refuse }) => {
 };
 
 const ClaudeUI = ({ f, refuse }) => {
-  const sent = refuse ? true : f > 18, t = typedOf(f);
+  const sent = f > 18, t = typedOf(f);
   const SERIF = 'Georgia, "Times New Roman", serif';
   return (
     <AppWin bg="#faf9f5">
@@ -590,7 +584,7 @@ const CodexUI = ({ f, refuse }) => {
         {!sent ? <div style={{ position: 'absolute', left: 0, right: 0, top: 300, textAlign: 'center', font: `400 34px ${APPLE}`, color: '#f2f2f2' }}>What should we build?</div> : (
           <div style={{ position: 'absolute', left: 160, right: 160, top: 110 }}>
             <div style={{ marginLeft: 'auto', width: 'fit-content', maxWidth: 560, padding: '12px 18px', borderRadius: 18, background: '#2a2a2a', font: `400 19px/1.45 ${APPLE}`, color: '#f2f2f2' }}>{PROMPT}</div>
-            <div style={{ marginTop: 30, font: `400 19px/1.6 ${APPLE}`, color: '#e6e6e6', opacity: refuse ? 1 : sp(f, 20) }}>{refuse ? <Say t={refuse} dark /> : 'Using your Mac for this one.'}</div>
+            <div style={{ marginTop: 30, font: `400 19px/1.6 ${APPLE}`, color: '#e6e6e6', opacity: refuse ? 1 : sp(f, 20) }}>{refuse ? <Say t={refuse} /> : 'Using your Mac for this one.'}</div>
             {!refuse && <div style={{ marginTop: 16 }}><UseRow f={f} at={22} dark /></div>}
           </div>
         )}
@@ -605,33 +599,22 @@ const CodexUI = ({ f, refuse }) => {
 };
 
 // ======================================================================
-// Opening: every agent says it can't. Camera punches in and focus-locks on the refusal.
+// Opening: one desk of agent windows. A slow follow-cam glides from one to the
+// next while each agent types out the usual "I can't" reply, then pulls back.
 // ======================================================================
-const HitCtx = React.createContext({ f: 0, at: 0, hitRef: null });
-const AF = '#ffd60a'; // camera focus-lock yellow
-const Hit = ({ children, dark }) => {
-  const { f, at, hitRef } = React.useContext(HitCtx);
-  const lock = sp(f, at, { damping: 16, stiffness: 220 });
-  const sweep = lerp(f, at + 2, at + 9, 0, 1);
-  const blink = f >= at + 5 && f < at + 8 ? 0.25 : 1;
-  const red = dark ? '255,110,96' : '214,48,38';
-  const pad = 8, arm = 12, bw = 2.5, out = (1 - lock) * 46;
-  const corner = (k) => {
-    const [t, l] = [k < 2, k % 2 === 0];
-    return <i key={k} style={{ position: 'absolute', width: arm, height: arm, [t ? 'top' : 'bottom']: -pad - out, [l ? 'left' : 'right']: -pad - out * 1.6, borderStyle: 'solid', borderColor: AF, borderWidth: `${t ? bw : 0}px ${l ? 0 : bw}px ${t ? 0 : bw}px ${l ? bw : 0}px`, filter: 'drop-shadow(0 0 1px rgba(0,0,0,.55))' }} />;
-  };
+const StreamCtx = React.createContext({ f: 1e9, at: 0, rate: 1 });
+// agent reply streamed word by word, like real chat output (layout stays fixed)
+const Say = ({ t }) => {
+  const { f, at, rate } = React.useContext(StreamCtx);
+  const words = t.split(' ');
   return (
-    <span ref={hitRef} style={{ position: 'relative', display: 'inline-block', color: sweep > 0.15 ? `rgb(${red})` : undefined, backgroundImage: `linear-gradient(rgba(${red},.16), rgba(${red},.16))`, backgroundRepeat: 'no-repeat', backgroundSize: `${sweep * 100}% 100%`, borderRadius: 4, padding: '0 3px', margin: '0 -3px' }}>
-      {children}
-      {f >= at - 1 && <span style={{ position: 'absolute', inset: 0, opacity: Math.min(1, lock * 2) * blink, pointerEvents: 'none' }}>{[0, 1, 2, 3].map(corner)}</span>}
+    <span data-say="1">
+      {words.map((w, i) => {
+        const o = Math.max(0, Math.min(1, (f - (at + i / rate)) / 3));
+        return <span key={i} style={{ opacity: o }}>{w}{i < words.length - 1 ? ' ' : ''}</span>;
+      })}
     </span>
   );
-};
-// "I [can’t] do that" -> the bracketed part gets the focus lock
-const Say = ({ t, dark }) => {
-  const m = t.match(/^(.*?)\[(.+?)\](.*)$/);
-  if (!m) return t;
-  return <>{m[1]}<Hit dark={dark}>{m[2]}</Hit>{m[3]}</>;
 };
 
 const GrokBotUI = ({ refuse }) => {
@@ -654,72 +637,97 @@ const GrokBotUI = ({ refuse }) => {
         <div style={{ display: 'flex', gap: 16 }}><i style={{ width: 46, height: 46, borderRadius: 9, background: '#e8912d', display: 'block', flex: 'none' }} />
           <div><div><b>Alex</b> <span style={{ color: '#616061', fontSize: 15 }}>8:04 PM</span></div><div>{PROMPT}</div></div></div>
         <div style={{ display: 'flex', gap: 16 }}><Img src={staticFile('agents/grokbot.png')} style={{ width: 46, height: 46, borderRadius: 9, flex: 'none' }} />
-          <div><div><b>Grok Bot</b> <span style={{ font: `700 12px ${L}`, color: '#616061', background: '#e8e8e8', padding: '2px 5px', borderRadius: 3 }}>APP</span> <span style={{ color: '#616061', fontSize: 15 }}>8:04 PM</span></div><div><Say t={refuse} /></div></div></div>
+          <div><div><b>Grok Bot</b> <span style={{ font: `700 12px ${L}`, color: '#616061', background: '#e8e8e8', padding: '2px 5px', borderRadius: 3 }}>APP</span> <span style={{ color: '#616061', fontSize: 15 }}>8:04 PM</span></div><div style={{ maxWidth: 820 }}><Say t={refuse} /></div></div></div>
       </div>
       <div style={{ position: 'absolute', left: 360, right: 30, bottom: 26, height: 96, borderRadius: 10, boxShadow: 'inset 0 0 0 1px #bbbabb', padding: '16px 18px', font: `400 18px ${L}`, color: '#8a8a8a' }}>Message Grok Bot</div>
     </AppWin>
   );
 };
 
-// One refusal shot. The camera finds the Hit element, then punches in and racks focus onto it.
-// z: [startScale, endScale]; zoomAt/zoomDur: when the punch-in runs; lockAt: when the focus box locks.
-const Shot = ({ UI, refuse, dur, z = [0.9, 2.2], zoomAt = 6, zoomDur = 10, lockAt, rot = 0, off = [0, 0], blur0 = 10 }) => {
-  const f = useCurrentFrame();
-  const hitRef = React.useRef(null), winRef = React.useRef(null);
-  const [tgt, setTgt] = React.useState(null);
-  const [handle] = React.useState(() => delayRender('measure focus target'));
-  React.useLayoutEffect(() => {
-    const w = winRef.current.getBoundingClientRect(), h = hitRef.current ? hitRef.current.getBoundingClientRect() : null;
-    const k = w.width / 1500;
-    setTgt(h ? [(h.left + h.width / 2 - w.left) / k, (h.top + h.height / 2 - w.top) / k] : [750, 440]);
-    continueRender(handle);
-  }, []);
-  const [tx, ty] = tgt || [750, 440];
-  const p = lerp(f, zoomAt, zoomAt + zoomDur, 0, 1, Easing.bezier(0.7, 0, 0.2, 1));
-  const push = 1 + 0.035 * (f / dur);
-  const S = (z[0] + (z[1] - z[0]) * p) * push;
-  const cx = 750 + (tx - 750) * p, cy = 440 + (ty - 440) * p;
-  // focus: soft at the start, blur peaks mid-whip, snaps sharp on landing
-  const land = zoomAt + zoomDur;
-  const blur = Math.max(lerp(f, 0, 5, blur0, 0), Math.sin(Math.PI * p) * 7, f >= land ? lerp(f, land, land + 4, 2.5, 0) : 0);
-  const kick = f >= land && f < land + 6 ? Math.sin((f - land) * 2.4) * (6 - (f - land)) * 1.4 : 0;
-  const L = lockAt ?? land;
-  return (
-    <AbsoluteFill style={{ background: '#08090c', overflow: 'hidden' }}>
-      <div style={{ position: 'absolute', left: 0, top: 0, width: 1500, height: 880, transformOrigin: '0 0', transform: `translate(${960 + off[0] - cx * S}px, ${540 + off[1] + kick - cy * S}px) scale(${S}) rotate(${rot}deg)`, filter: blur > 0.05 ? `blur(${blur}px)` : undefined }}>
-        <div ref={winRef} style={{ width: 1500, height: 880 }}>
-          <HitCtx.Provider value={{ f, at: L, hitRef }}><UI f={70} refuse={refuse} /></HitCtx.Provider>
-        </div>
-      </div>
-      <AbsoluteFill style={{ background: 'radial-gradient(120% 95% at 50% 50%, transparent 55%, rgba(0,0,0,.55) 100%)', pointerEvents: 'none' }} />
-    </AbsoluteFill>
-  );
+// [UI, reply, pos on the desk, beat length, glide, reply starts (beat-local), words per frame]
+const DESK = [
+  [ClaudeUI, 'Sorry, I don’t have access to your computer, so I can’t book the table or text Sam for you.', [1580, 0], 96, 0, 30, 0.45],
+  [ChatGPTUI, 'I can’t do that on your computer. You can book a table on Bellwether’s website instead.', [3160, 60], 54, 20, 18, 0.55],
+  [DevinUI, 'Sorry, I don’t have that on my computer. I only have my own cloud machine.', [3160, 1010], 44, 16, 14, 0.7],
+  [GrokBotUI, 'Can you do this one for me? I just need you to open the booking page.', [1580, 960], 38, 14, 12, 0.8],
+  [CodexUI, 'I can’t open apps outside this sandbox.', [0, 1000], 28, 12, 10, 0.9],
+  [CapyUI, 'Sorry, I don’t have access to that.', [0, 40], 26, 11, 9, 1],
+];
+const BEAT_AT = DESK.reduce((a, d) => [...a, a[a.length - 1] + d[3]], [0]);
+const BEATS_LEN = BEAT_AT[DESK.length];
+const PULL = 40, HOLD = 8, T1 = 42, T2 = 66;
+const TITLE_AT = BEATS_LEN + PULL + HOLD;
+const OPEN_LEN = TITLE_AT + T1 + T2;
+const DESK_C = [(0 + 3160 + 1500) / 2, (0 + 1010 + 880) / 2];
+const W = 1500, H = 880;
+
+// camera path [cx, cy, scale] in desk coordinates; keys() eases between points
+const camKeys = (A) => {
+  const foc = (i, p) => { const [x, y] = DESK[i][2], [ax, ay, aw, ah] = A[i]; return [x + (W / 2) * 0.5 + (ax + Math.min(aw, 760) / 2) * 0.5, y + ay + 150 + p * Math.max(0, ah - 40) * 0.5]; };
+  const [x0, y0] = DESK[0][2];
+  const ks = [[0, [x0 + W / 2, y0 + H / 2, 0.97]], [20, [x0 + W / 2, y0 + H / 2 + 10, 1.0]], [DESK[0][5] + 6, [...foc(0, 0), 1.1]]];
+  DESK.forEach((d, i) => {
+    const s = 1.1 + Math.min(i, 4) * 0.025;
+    if (i > 0) ks.push([BEAT_AT[i] + d[4], [...foc(i, 0), s]]);
+    ks.push([BEAT_AT[i + 1], [...foc(i, 1), s + 0.035]]);
+  });
+  ks.push([BEATS_LEN + PULL, [...DESK_C, 0.37]], [OPEN_LEN, [DESK_C[0], DESK_C[1] - 20, 0.39]]);
+  return ks;
+};
+// box-filter the keyed path so the camera never stops dead between moves
+const camAt = (f, ks) => {
+  const n = 7, acc = [0, 0, 0];
+  for (let k = -n; k <= n; k++) keys(f + k, ks).forEach((v, j) => { acc[j] += v / (2 * n + 1); });
+  return acc;
+};
+// how much window i is the one being looked at (0..1)
+const focusOf = (f, i) => {
+  if (f >= BEATS_LEN) return 1;
+  const a = BEAT_AT[i], g = Math.max(1, DESK[i][4]), b = BEAT_AT[i + 1], gn = i + 1 < DESK.length ? DESK[i + 1][4] : 1;
+  if (f < a || f >= b + gn) return 0;
+  return Math.min(lerp(f, a, a + g, i === 0 ? 1 : 0, 1, IO), lerp(f, b, b + gn, 1, 0, IO));
 };
 
-// [UI, refusal, frames, zoom, zoomAt, zoomDur, rot, offset]
-const SHOTS = [
-  [ClaudeUI, 'I [can’t] do that from here. I don’t have access to your computer, so I can’t open the booking site or text Sam for you.', 44, [0.98, 2.1], 10, 12, 0, [0, 0]],
-  [ChatGPTUI, 'Sorry, I [can’t] make reservations or send texts for you. You can book a table on Bellwether’s website.', 30, [1.25, 2.5], 4, 9, -1.2, [-120, 40]],
-  [DevinUI, 'I [can’t] reach your Mac. I only have access to my own cloud machine.', 20, [1.7, 2.7], 2, 7, 1, [140, -30]],
-  [GrokBotUI, '[Can you do this one for me?] I can’t get into your computer.', 15, [2.2, 2.6], 1, 5, -0.8, [60, 50]],
-  [CodexUI, 'I [can’t] use apps outside this sandbox.', 12, [2.6, 3.1], 0, 4, 1.4, [-160, -20]],
-  [CapyUI, 'Sorry, I [can’t] see your screen.', 10, [3.0, 3.4], 0, 3, -1.6, [90, 30]],
-  [ClaudeUI, 'I [can’t] do that.', 8, [3.8, 4.4], 0, 3, 0, [0, 0]],
-];
-const SHOTS_LEN = SHOTS.reduce((a, s) => a + s[2], 0);
-const BLACK = 10, T1 = 40, T2 = 66;
-const OPEN_LEN = SHOTS_LEN + BLACK + T1 + T2;
 const Opening = () => {
-  let at = 0;
+  const f = useCurrentFrame();
+  const meas = React.useRef([]);
+  const [A, setA] = React.useState(null);
+  const [handle] = React.useState(() => delayRender('measure replies'));
+  React.useLayoutEffect(() => {
+    setA(meas.current.map((root) => {
+      const el = root && root.querySelector('[data-say]');
+      if (!el) return [400, 200, 700, 60];
+      const box = el.parentElement;
+      let x = 0, y = 0, n = box;
+      while (n && n !== root) { x += n.offsetLeft; y += n.offsetTop; n = n.offsetParent; }
+      return [x, y, box.offsetWidth, box.offsetHeight];
+    }));
+    continueRender(handle);
+  }, []);
+  if (!A) {
+    return (
+      <AbsoluteFill style={{ visibility: 'hidden' }}>
+        {DESK.map(([UI, t], i) => <div key={i} ref={(r) => { meas.current[i] = r; }} style={{ position: 'absolute', left: 0, top: 0, width: W, height: H }}><UI f={100} refuse={t} /></div>)}
+      </AbsoluteFill>
+    );
+  }
+  const [cx, cy, S] = camAt(f, camKeys(A));
+  const dim = lerp(f, TITLE_AT - 4, TITLE_AT + 16, 0, 1, IO);
   return (
-    <AbsoluteFill>
-      {SHOTS.map(([UI, refuse, dur, z, zoomAt, zoomDur, rot, off], i) => {
-        const from = at; at += dur;
-        return <Sequence key={i} from={from} durationInFrames={dur} layout="none"><Shot UI={UI} refuse={refuse} dur={dur} z={z} zoomAt={zoomAt} zoomDur={zoomDur} rot={rot} off={off} blur0={i === 0 ? 10 : 6} lockAt={zoomAt + zoomDur - (i > 2 ? 1 : 0)} /></Sequence>;
-      })}
-      <Sequence from={SHOTS_LEN} durationInFrames={BLACK} layout="none"><AbsoluteFill style={{ background: '#000' }} /></Sequence>
-      <Sequence from={SHOTS_LEN + BLACK} durationInFrames={T1} layout="none"><AbsoluteFill style={{ alignItems: 'center', justifyContent: 'center' }}><Words text="Unblock your agent." start={0} size={150} accent={['Unblock']} out={T1 - 9} /></AbsoluteFill></Sequence>
-      <Sequence from={SHOTS_LEN + BLACK + T1} durationInFrames={T2} layout="none"><AbsoluteFill style={{ alignItems: 'center', justifyContent: 'center', flexDirection: 'column', gap: 6 }}>
+    <AbsoluteFill style={{ overflow: 'hidden' }}>
+      <div style={{ position: 'absolute', left: 0, top: 0, transformOrigin: '0 0', transform: `translate(${960 - cx * S}px, ${540 - cy * S}px) scale(${S})` }}>
+        {DESK.map(([UI, t, [x, y], , , at, rate], i) => {
+          const w = focusOf(f, i);
+          const blur = (1 - w) * 1.6 + dim * 9, bright = 0.72 + 0.28 * w - dim * 0.3;
+          return (
+            <div key={i} style={{ position: 'absolute', left: x, top: y, width: W, height: H, opacity: 1 - dim * 0.82, filter: `blur(${blur.toFixed(2)}px) brightness(${bright.toFixed(3)})` }}>
+              <StreamCtx.Provider value={{ f: f - BEAT_AT[i], at, rate }}><UI f={i === 0 ? f : 100} refuse={t} /></StreamCtx.Provider>
+            </div>
+          );
+        })}
+      </div>
+      <Sequence from={TITLE_AT} durationInFrames={T1} layout="none"><AbsoluteFill style={{ alignItems: 'center', justifyContent: 'center' }}><Words text="Unblock your agent." start={2} size={150} out={T1 - 9} /></AbsoluteFill></Sequence>
+      <Sequence from={TITLE_AT + T1} durationInFrames={T2} layout="none"><AbsoluteFill style={{ alignItems: 'center', justifyContent: 'center', flexDirection: 'column', gap: 6 }}>
         <Words text="Computer use for" start={0} size={128} out={T2 - 10} />
         <Words text="any agent, anywhere." start={8} size={128} accent={['any', 'agent']} out={T2 - 10} />
       </AbsoluteFill></Sequence>
@@ -890,31 +898,7 @@ const SwarmLayer = ({ f }) => {
   );
 };
 
-const REPLICAS = [[ChatGPTUI, 'ChatGPT'], [ClaudeUI, 'Claude'], [DevinUI, 'Devin'], [CapyUI, 'Capy'], [CodexUI, 'Codex']];
-const STEP = 40, LAP = 312; // LAP: story frame where the laptop rises and the cards fly into it
-const ReplicaLayer = ({ f }) => {
-  const mix3 = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
-  if (f > SWARM_AT + 4) return null;
-  return (
-    <AbsoluteFill style={{ perspective: 2600 }}>
-      {REPLICAS.map(([UI, name], i) => {
-        const st = i * STEP;
-        const enter = sp(f, st, { damping: 22, stiffness: 120 }), exit = i < REPLICAS.length - 1 ? sp(f, st + STEP + 6, { damping: 24, stiffness: 110 }) : 0;
-        const shrink = i === REPLICAS.length - 1 ? lerp(f, SWARM_AT - 14, SWARM_AT + 2, 0, 1, IO) : 0;
-        // [x, y, z, rotY, scale, opacity]
-        let v = mix3([1500, 0, -200, -35, 1, 0], [0, 0, 0, 0, 1, 1], enter);
-        v = mix3(v, [-260, -30, -700, 18, 1, 0], exit);
-        v = mix3(v, [0, 30, 0, 0, 0.48, 0], shrink);
-        const local = Math.max(0, Math.min(f - st, 70));
-        return (
-          <div key={name} style={{ position: 'absolute', left: 210, top: 100, width: 1500, height: 880, transform: `translate3d(${v[0]}px, ${v[1]}px, ${v[2]}px) rotateY(${v[3]}deg) scale(${v[4]})`, opacity: v[5], transformOrigin: '50% 50%', zIndex: 20 + i }}>
-            <UI f={local} />
-          </div>
-        );
-      })}
-    </AbsoluteFill>
-  );
-};
+const LAP = 312; // LAP: story frame where the laptop rises and the cards fly into it
 
 // ======================================================================
 // macOS screen content: Safari booking -> un-fullscreen -> Messages
@@ -1191,7 +1175,7 @@ const STORY_LEN = LAP + LAP_LEN - SKIP;
 const STORY_AT = OPEN_LEN - 6;
 const SCENES = [
   // [from, dur, Scene, inF, outF]
-  [0, OPEN_LEN, Opening, 1, 6], [STORY_AT, STORY_LEN, StoryScene, 6, 1], [STORY_AT + STORY_LEN - 30, 110, EndScene, 16, 1],
+  [0, OPEN_LEN, Opening, 8, 6], [STORY_AT, STORY_LEN, StoryScene, 6, 1], [STORY_AT + STORY_LEN - 30, 110, EndScene, 16, 1],
 ];
 export const DURATION = STORY_AT + STORY_LEN - 30 + 110;
 
