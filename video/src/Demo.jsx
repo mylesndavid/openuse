@@ -39,6 +39,7 @@ const Logo = ({ name, size = 64, color }) => (
 const SvgHtml = ({ html, size, color }) => <div style={{ width: size, height: size, color, lineHeight: 0 }} dangerouslySetInnerHTML={{ __html: html.replace('<svg', `<svg width="${size}" height="${size}"`) }} />;
 const AgentMark = ({ id, size = 40, radius }) => {
   const r = radius ?? size * 0.26;
+  if (id === 'grokbot') return <Img src={staticFile('agents/grokbot.png')} style={{ width: size, height: size, borderRadius: r, flex: 'none', display: 'block' }} />;
   if (id === 'devin') return <div style={{ width: size, height: size, borderRadius: r, background: '#fff', display: 'grid', placeItems: 'center', flex: 'none' }}><SvgHtml html={DEVIN_MARK} size={size * 0.6} color="#000" /></div>;
   if (id === 'capy') return <div style={{ width: size, height: size, borderRadius: r, background: '#000', boxShadow: 'inset 0 0 0 1px rgba(255,255,255,.12)', display: 'grid', placeItems: 'center', flex: 'none' }}><SvgHtml html={CAPY_MARK} size={size * 0.7} /></div>;
   const col = { claude: '#D97757', openai: '#f4f6fb', cursor: '#f4f6fb', googlegemini: '#8E75B2' }[id];
@@ -451,8 +452,8 @@ const ChatGPTUI = ({ f, refuse }) => {
             <div style={{ font: `400 34px ${APPLE}`, color: '#0d0d0d', marginBottom: 34 }}>Where should we begin?</div>
           </div>
         ) : (
-          <div style={{ position: 'absolute', left: 170, right: 170, top: 110 }}>
-            <div style={{ marginLeft: 'auto', width: 'fit-content', maxWidth: 560, padding: '12px 18px', borderRadius: 22, background: '#f4f4f4', font: `400 19px/1.45 ${APPLE}`, color: '#0d0d0d' }}>{PROMPT}</div>
+          <div style={{ position: 'absolute', left: 170, right: refuse ? 450 : 170, top: 110 }}>
+            <div style={{ marginLeft: 'auto', width: 'fit-content', maxWidth: refuse ? 420 : 560, padding: '12px 18px', borderRadius: 22, background: '#f4f4f4', font: `400 19px/1.45 ${APPLE}`, color: '#0d0d0d' }}>{PROMPT}</div>
             <div style={{ marginTop: 34, font: `400 19px/1.6 ${APPLE}`, color: '#0d0d0d', opacity: refuse ? 1 : sp(f, 20) }}>{refuse ? <Say t={refuse} /> : 'On it. I’ll do this on your Mac.'}</div>
             {!refuse && <div style={{ marginTop: 16 }}><UseRow f={f} at={22} /></div>}
           </div>
@@ -677,39 +678,77 @@ const TerminalUI = ({ refuse }) => {
   );
 };
 
-// the last beat: the word alone on black, same anchor
+// the last beat: the word alone on black, same anchor, in the title typeface.
+// data-full holds the line it turns into, so we can measure it once.
+const ALONE_FONT = `600 20px/1 ${SANS}`;
+const UNBLOCK = 'Unblock your agent.';
 const AloneUI = ({ refuse }) => (
   <div style={{ width: 1500, height: 880, position: 'relative' }}>
-    <div style={{ position: 'absolute', left: 600, top: 420, font: `500 20px ${APPLE}`, color: '#f4f4f6' }}><Say t={refuse} /></div>
+    <div style={{ position: 'absolute', left: 600, top: 420, font: ALONE_FONT, letterSpacing: '-0.045em', color: '#f4f6fb', whiteSpace: 'nowrap' }}><Say t={refuse} /></div>
+    <span data-full="1" style={{ position: 'absolute', left: 600, top: 420, font: ALONE_FONT, letterSpacing: '-0.045em', whiteSpace: 'nowrap', visibility: 'hidden' }}>{UNBLOCK}</span>
   </div>
 );
 
-// [UI, reply, shot length in frames, words per frame (reply after "Sorry," streams in)]
+const ONIT = 'On it. Booking Bellwether for Friday at 7pm and texting Sam.';
+// [UI, reply, shot length in frames, words per frame, frame the reply starts]
 const SHOTS = [
-  [GrokBotUI, 'Sorry, I can’t see your computer, so I can’t book that or text Sam for you.', 36, 0.55],
-  [ChatGPTUI, 'Sorry, I don’t have access to your computer.', 24, 0.6],
-  [DevinUI, 'Sorry, I can’t see your screen.', 15, 0.8],
-  [CodexUI, 'Sorry, I can’t do that on your computer.', 11, 1.2],
-  [CapyUI, 'Sorry, I don’t have access to that.', 8, 9],
-  [PhoneUI, 'Sorry, I can’t see your screen.', 6, 9],
-  [TerminalUI, 'Sorry, I don’t have access to your computer.', 5, 9],
-  [GrokBotUI, 'Sorry, I can’t do that on your computer.', 4, 9],
-  [ChatGPTUI, 'Sorry, I can’t see your computer.', 4, 9],
-  [DevinUI, 'Sorry, I don’t have access to that.', 3, 9],
-  [CodexUI, 'Sorry, I can’t see your screen.', 3, 9],
-  [CapyUI, 'Sorry, I can’t see your computer.', 3, 9],
-  [TerminalUI, 'Sorry, I can’t do that on your computer.', 3, 9],
-  [PhoneUI, 'Sorry, I don’t have access to your computer.', 3, 9],
-  [AloneUI, 'Sorry,', 18, 9],
+  [GrokBotUI, 'Sorry, I can’t see your computer, so I can’t book that or text Sam for you.', 92, 0.3, 14],
+  [ChatGPTUI, 'Sorry, I don’t have access to your computer.', 46, 0.45, 6],
+  [DevinUI, 'Sorry, I can’t see your screen.', 22, 0.8, -3],
+  [CodexUI, 'Sorry, I can’t do that on your computer.', 20, 1, -3],
+  [CapyUI, 'Sorry, I don’t have access to that.', 11, 9, -3],
+  [PhoneUI, 'Sorry, I can’t see your screen.', 7, 9, -3],
+  [TerminalUI, 'Sorry, I don’t have access to your computer.', 6, 9, -3],
+  [GrokBotUI, 'Sorry, I can’t do that on your computer.', 4, 9, -3],
+  [ChatGPTUI, 'Sorry, I can’t see your computer.', 4, 9, -3],
+  [DevinUI, 'Sorry, I don’t have access to that.', 3, 9, -3],
+  [CodexUI, 'Sorry, I can’t see your screen.', 3, 9, -3],
+  [CapyUI, 'Sorry, I can’t see your computer.', 3, 9, -3],
+  [TerminalUI, 'Sorry, I can’t do that on your computer.', 3, 9, -3],
+  [PhoneUI, 'Sorry, I don’t have access to your computer.', 3, 9, -3],
 ];
+const MEASURE = [...SHOTS.map((s) => [s[0], s[1]]), [AloneUI, 'Sorry,']];
 const SHOT_AT = SHOTS.reduce((a, s) => [...a, a[a.length - 1] + s[2]], [0]);
 const BEATS_LEN = SHOT_AT[SHOTS.length];
-const HOLD = 6, T1 = 42, T2 = 66;
-const TITLE_AT = BEATS_LEN + HOLD;
-const OPEN_LEN = TITLE_AT + T1 + T2;
+// "Sorry," alone -> backspaced -> "Unblock your agent." typed at the same spot -> grows to centre
+const AL = { caret: 4, del: 16, del1: 28, type: 36, type1: 60, grow: 72, grow1: 92, out: 102, len: 112 };
+const ALONE_AT = BEATS_LEN;
+const T2_AT = ALONE_AT + AL.out, T2 = 68;
+// hinge: back to the same Grok Bot shot, same framing, now it says "On it." then the camera pulls back to a card
+const HINGE_AT = T2_AT + T2;
+const HG = { at: 4, rate: 0.45, pull: 44, pull1: 76, len: 80 };
+const OPEN_LEN = HINGE_AT + HG.len;
 const W = 1500, H = 880;
 const SORRY_W = 118; // on-screen width of "Sorry" in every shot (the "face size")
 const AX = 960, AY = 540; // where the centre of "Sorry" sits in every shot
+const CARD_S = 0.6, CARD_X = 960 - (W / 2) * CARD_S, CARD_Y = 540 - (H / 2) * CARD_S; // the card the story picks up
+const lockXf = ([lx, ly, lw, lh]) => { const S = SORRY_W / lw; return [AX - (lx + lw / 2) * S, AY - (ly + lh / 2) * S, S]; };
+
+const Caret = ({ on }) => <span style={{ display: 'inline-block', width: '0.07em', height: '0.92em', marginLeft: '0.05em', verticalAlign: '-0.12em', background: '#f4f6fb', opacity: on ? 1 : 0 }} />;
+
+const AloneBeat = ({ a, m }) => {
+  const [lx, ly, lw, lh, uw] = m;
+  const [tx0, ty0, S0] = lockXf(m);
+  const S1 = 1250 / uw, tx1 = 960 - (lx + uw / 2) * S1, ty1 = 540 - (ly + lh / 2) * S1;
+  const g = lerp(a, AL.grow, AL.grow1, 0, 1, IO);
+  // move the text's left-middle point in a straight line while the scale changes geometrically
+  const px = lx, py = ly + lh / 2;
+  const sx = (tx0 + px * S0) + ((tx1 + px * S1) - (tx0 + px * S0)) * g, sy = (ty0 + py * S0) + ((ty1 + py * S1) - (ty0 + py * S0)) * g;
+  const S = S0 * Math.pow(S1 / S0, g), tx = sx - px * S, ty = sy - py * S;
+  let text = 'Sorry,';
+  if (a >= AL.del) text = text.slice(0, Math.max(0, 6 - (Math.floor((a - AL.del) / 2) + 1)));
+  if (a >= AL.type) text = UNBLOCK.slice(0, Math.min(UNBLOCK.length, Math.floor((a - AL.type) * (UNBLOCK.length / (AL.type1 - AL.type))) + 1));
+  const busy = (a >= AL.del && a < AL.del1) || (a >= AL.type && a < AL.type1);
+  const caretOn = a >= AL.caret && a < AL.grow + 6 && (busy || Math.floor(a / 8) % 2 === 0);
+  const o = lerp(a, AL.out, AL.out + 10, 1, 0), oy = lerp(a, AL.out, AL.out + 12, 0, -40);
+  return (
+    <AbsoluteFill style={{ background: `rgba(0,0,0,${o})` }}>
+      <div style={{ position: 'absolute', left: 0, top: 0, width: W, height: H, transformOrigin: '0 0', transform: `translate(${tx}px, ${ty + oy}px) scale(${S})`, opacity: o }}>
+        <div style={{ position: 'absolute', left: 600, top: 420, font: ALONE_FONT, letterSpacing: '-0.045em', color: '#f4f6fb', whiteSpace: 'nowrap' }}>{text}<Caret on={caretOn} /></div>
+      </div>
+    </AbsoluteFill>
+  );
+};
 
 const Opening = () => {
   const f = useCurrentFrame();
@@ -721,7 +760,8 @@ const Opening = () => {
       setM(meas.current.map((root) => {
         const rr = root.getBoundingClientRect(), k = rr.width / W;
         const r = root.querySelector('[data-lock]').getBoundingClientRect();
-        return [(r.left - rr.left) / k, (r.top - rr.top) / k, r.width / k, r.height / k];
+        const full = root.querySelector('[data-full]');
+        return [(r.left - rr.left) / k, (r.top - rr.top) / k, r.width / k, r.height / k, full ? full.getBoundingClientRect().width / k : 0];
       }));
       continueRender(handle);
     };
@@ -730,23 +770,35 @@ const Opening = () => {
   if (!M) {
     return (
       <AbsoluteFill style={{ visibility: 'hidden' }}>
-        {SHOTS.map(([UI, t], i) => <div key={i} ref={(r) => { meas.current[i] = r; }} style={{ position: 'absolute', left: 0, top: 0, width: W, height: H }}><StreamCtx.Provider value={{ f: 1e9, at: 0, rate: 1 }}><UI f={100} refuse={t} /></StreamCtx.Provider></div>)}
+        {MEASURE.map(([UI, t], i) => <div key={i} ref={(r) => { meas.current[i] = r; }} style={{ position: 'absolute', left: 0, top: 0, width: W, height: H }}><StreamCtx.Provider value={{ f: 1e9, at: 0, rate: 1 }}><UI f={100} refuse={t} /></StreamCtx.Provider></div>)}
       </AbsoluteFill>
     );
   }
-  const i = SHOTS.findIndex((_, k) => f < SHOT_AT[k + 1]);
   let shot = null;
+  const i = SHOTS.findIndex((_, k) => f < SHOT_AT[k + 1]);
   if (i >= 0) {
-    const [UI, t, , rate] = SHOTS[i];
-    const lf = f - SHOT_AT[i];
-    const [lx, ly, lw, lh] = M[i];
-    const S = SORRY_W / lw; // match the word's size...
-    const tx = AX - (lx + lw / 2) * S, ty = AY - (ly + lh / 2) * S; // ...and pin its centre to the anchor
-    // "Sorry," is on screen from the first frame of each shot; the rest streams in after it
+    const [UI, t, , rate, at] = SHOTS[i];
+    const [tx, ty, S] = lockXf(M[i]);
     shot = (
       <AbsoluteFill style={{ overflow: 'hidden', background: '#000' }}>
         <div style={{ position: 'absolute', left: 0, top: 0, width: W, height: H, transformOrigin: '0 0', transform: `translate(${tx}px, ${ty}px) scale(${S})` }}>
-          <StreamCtx.Provider value={{ f: lf, at: -3, rate }}><UI f={100} refuse={t} /></StreamCtx.Provider>
+          <StreamCtx.Provider value={{ f: f - SHOT_AT[i], at, rate }}><UI f={100} refuse={t} /></StreamCtx.Provider>
+        </div>
+      </AbsoluteFill>
+    );
+  } else if (f < T2_AT + 12) {
+    shot = <AloneBeat a={f - ALONE_AT} m={M[M.length - 1]} />;
+  }
+  let hinge = null;
+  if (f >= HINGE_AT) {
+    const h = f - HINGE_AT;
+    const [tx0, ty0, S0] = lockXf(M[0]);
+    const p = lerp(h, HG.pull, HG.pull1, 0, 1, IO);
+    const S = S0 * Math.pow(CARD_S / S0, p), tx = tx0 + (CARD_X - tx0) * p, ty = ty0 + (CARD_Y - ty0) * p;
+    hinge = (
+      <AbsoluteFill style={{ overflow: 'hidden', background: `rgba(0,0,0,${1 - p})` }}>
+        <div style={{ position: 'absolute', left: 0, top: 0, width: W, height: H, transformOrigin: '0 0', transform: `translate(${tx}px, ${ty}px) scale(${S})` }}>
+          <StreamCtx.Provider value={{ f: h, at: HG.at, rate: HG.rate }}><GrokBotUI refuse={ONIT} /></StreamCtx.Provider>
         </div>
       </AbsoluteFill>
     );
@@ -754,11 +806,11 @@ const Opening = () => {
   return (
     <AbsoluteFill style={{ overflow: 'hidden' }}>
       {shot}
-      <Sequence from={TITLE_AT} durationInFrames={T1} layout="none"><AbsoluteFill style={{ alignItems: 'center', justifyContent: 'center' }}><Words text="Unblock your agent." start={2} size={150} out={T1 - 9} /></AbsoluteFill></Sequence>
-      <Sequence from={TITLE_AT + T1} durationInFrames={T2} layout="none"><AbsoluteFill style={{ alignItems: 'center', justifyContent: 'center', flexDirection: 'column', gap: 6 }}>
-        <Words text="Computer use for" start={0} size={128} out={T2 - 10} />
-        <Words text="any agent, anywhere." start={8} size={128} accent={['any', 'agent']} out={T2 - 10} />
+      <Sequence from={T2_AT} durationInFrames={T2} layout="none"><AbsoluteFill style={{ alignItems: 'center', justifyContent: 'center', flexDirection: 'column', gap: 6 }}>
+        <Words text="Computer use for" start={6} size={128} out={T2 - 10} />
+        <Words text="any agent, anywhere." start={14} size={128} accent={['any', 'agent']} out={T2 - 10} />
       </AbsoluteFill></Sequence>
+      {hinge}
     </AbsoluteFill>
   );
 };
@@ -983,7 +1035,7 @@ const BookingPage = ({ f, K }) => {
 const ON_AT = -58;
 const OpenUseHome = ({ f }) => {
   const on = f < ON_AT ? 0 : pop(f, ON_AT);
-  const ids = ['openai', 'claude', 'devin', 'capy', 'openai'];
+  const ids = ['grokbot', 'openai', 'devin', 'capy', 'openai'];
   return (
     <AbsoluteFill style={{ background: WALL }}>
       <div style={{ position: 'absolute', left: 0, right: 0, top: 0, height: 30, background: 'rgba(12,16,40,.35)', display: 'flex', alignItems: 'center', gap: 22, padding: '0 18px', font: `500 15px ${APPLE}`, color: '#fff' }}>
@@ -1074,7 +1126,7 @@ const ScreenContent = ({ f }) => {
           <div style={{ position: 'absolute', left: 280, right: 20, bottom: 16, height: 38, borderRadius: 19, boxShadow: f >= MS.input && f < MS.send ? 'inset 0 0 0 2px #0a84ff' : 'inset 0 0 0 1px #d4d4d8', font: `400 16px/38px ${APPLE}`, padding: '0 16px', color: typed && f < MS.send ? '#111' : '#a1a1a6', whiteSpace: 'nowrap', overflow: 'hidden' }}>{f < MS.send && typed ? typed : 'iMessage'}</div>
         </div>
       )}
-      {f > 2 && <Cursor x={cur[0]} y={cur[1]} tag="Devin" press={pressAt(f, [K.fri, K.time, K.two, K.name, K.btn, 244, MS.input])} />}
+      {f > 2 && <Cursor x={cur[0]} y={cur[1]} tag="Grok Bot" press={pressAt(f, [K.fri, K.time, K.two, K.name, K.btn, 244, MS.input])} />}
       {f < 0 && <AbsoluteFill style={{ opacity: lerp(f, -10, 0, 1, 0, Easing.linear), transform: `scale(${lerp(f, -10, 0, 1, 1.06)})` }}><OpenUseHome f={f} /></AbsoluteFill>}
     </div>
   );
@@ -1179,7 +1231,7 @@ const LaptopLayer = ({ L }) => {
         </div>
       </AbsoluteFill>
       <div style={{ position: 'absolute', left: '50%', top: 34, transform: `translateX(-50%) translateY(${(1 - pillP) * -30}px)`, opacity: pillP, display: 'flex', alignItems: 'center', gap: 14, padding: '12px 14px 12px 14px', borderRadius: 999, background: 'rgba(14,16,21,.92)', boxShadow: `0 0 0 1px ${C.line2}, 0 20px 50px rgba(0,0,0,.5)`, font: `500 22px ${SANS}`, color: C.text, whiteSpace: 'nowrap', zIndex: 10 }}>
-        <AgentMark id="devin" size={32} radius={9} />Devin<span style={{ color: C.faint, font: `500 16px ${MONO}` }}>☁ remote</span>
+        <AgentMark id="grokbot" size={32} radius={9} />Grok Bot<span style={{ color: C.faint, font: `500 16px ${MONO}` }}>remote</span>
         <span style={{ width: 8, height: 8, borderRadius: 4, background: C.accHi, boxShadow: `0 0 ${10 + 6 * Math.sin(L / 4)}px ${C.acc}` }} />
         <div style={{ transform: 'scale(.5)', margin: -16 }}><DockIcon kind={app} /></div>
       </div>
@@ -1187,23 +1239,36 @@ const LaptopLayer = ({ L }) => {
   );
 };
 
-const SKIP = SWARM_AT - 8; // story now opens on the swarm (the old replica run is replaced by the Opening)
+const SKIP = LAP - 14; // story opens on the Grok Bot card the Opening pulled back to
+// the "On it." Grok Bot card from the Opening flies into the laptop as it rises
+const GrokCard = ({ f }) => {
+  const into = lerp(f, LAP + 2, LAP + 24, 0, 1, Easing.bezier(0.5, 0, 0.8, 0.3));
+  if (into >= 1) return null;
+  const x = 960 + (975 - 960) * into, y = 540 + (430 - 540) * into, s = CARD_S * (1 - into * 0.9);
+  return (
+    <AbsoluteFill>
+      <div style={{ position: 'absolute', left: 0, top: 0, width: W, height: H, transformOrigin: '0 0', transform: `translate(${x - (W / 2) * s}px, ${y - (H / 2) * s}px) scale(${s})`, opacity: into > 0.8 ? lerp(into, 0.8, 1, 1, 0, Easing.linear) : 1 }}>
+        <GrokBotUI refuse={ONIT} />
+      </div>
+    </AbsoluteFill>
+  );
+};
 const StoryScene = () => {
   const f = useCurrentFrame() + SKIP;
   const L = f - LAP;
   return (
     <AbsoluteFill>
       {L > -2 && <LaptopLayer L={Math.max(0, L)} />}
-      <SwarmLayer f={f} />
+      <GrokCard f={f} />
     </AbsoluteFill>
   );
 };
 
 const STORY_LEN = LAP + LAP_LEN - SKIP;
-const STORY_AT = OPEN_LEN - 6;
+const STORY_AT = OPEN_LEN - 1;
 const SCENES = [
   // [from, dur, Scene, inF, outF]
-  [0, OPEN_LEN, Opening, 1, 6], [STORY_AT, STORY_LEN, StoryScene, 6, 1], [STORY_AT + STORY_LEN - 30, 110, EndScene, 16, 1],
+  [0, OPEN_LEN, Opening, 1, 1], [STORY_AT, STORY_LEN, StoryScene, 1, 1], [STORY_AT + STORY_LEN - 30, 110, EndScene, 16, 1],
 ];
 export const DURATION = STORY_AT + STORY_LEN - 30 + 110;
 
