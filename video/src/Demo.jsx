@@ -599,11 +599,10 @@ const CodexUI = ({ f, refuse }) => {
 };
 
 // ======================================================================
-// Opening: a face-tracking camera locked onto the word "Sorry". Each agent
-// types its refusal; as "Sorry" appears, a camera-app focus box locks onto it,
-// focus racks onto the word (the rest of the window goes soft), and the camera
-// keeps it centred with a slow push and slight handheld drift. Straight cuts
-// between agents, each a little quicker.
+// Opening: a word-locked montage. Like a face-aligned supercut, every cut puts
+// the word "Sorry" at the exact same spot and size in the frame (dead centre),
+// while everything around it (app, theme, layout, sentence) changes. No camera
+// moves at all: static frames, hard cuts, accelerating rhythm.
 // ======================================================================
 const StreamCtx = React.createContext({ f: 1e9, at: 0, rate: 1 });
 // agent reply streamed word by word, like real chat output (layout stays fixed)
@@ -648,75 +647,69 @@ const GrokBotUI = ({ refuse }) => {
   );
 };
 
-// [UI, reply, words per frame, reply starts (shot-local), shot length, zoom]
-const SHOTS = [
-  [GrokBotUI, 'Sorry, I can’t see your computer, so I can’t book that or text Sam for you.', 0.3, 22, 92, 1.95],
-  [ChatGPTUI, 'Sorry, I don’t have access to your computer.', 0.36, 2, 45, 2.0],
-  [DevinUI, 'Sorry, I can’t see your screen.', 0.45, 2, 32, 2.05],
-  [CodexUI, 'Sorry, I can’t do that on your computer.', 0.6, 1, 24, 2.0],
-  [CapyUI, 'Sorry, I don’t have access to that.', 0.8, 1, 19, 2.05],
-];
-const SHOT_AT = SHOTS.reduce((a, s) => [...a, a[a.length - 1] + s[4]], [0]);
-const BEATS_LEN = SHOT_AT[SHOTS.length];
-const HOLD = 8, T1 = 42, T2 = 66;
-const TITLE_AT = BEATS_LEN + HOLD;
-const OPEN_LEN = TITLE_AT + T1 + T2;
-const W = 1500, H = 880;
-const OMEGA = 7.5; // critically damped spring: the camera glides onto the face, never snaps
-const PUSH = 0.07; // slow push over a shot (zoom change stays under 10%)
-const BLUR = 1.0;  // background softness once focus racks onto "Sorry" (window px)
-
-const clampCam = ([x, y], S) => {
-  const hx = 960 / S, hy = 540 / S;
-  return [Math.min(W - hx, Math.max(hx - 70, x)), // may show a sliver of desk past the window's left edge
-          Math.min(H - hy, Math.max(hy, y))];
-};
-const zoomAt = (lf, len, S0) => S0 * (1 + PUSH * IO(Math.min(1, lf / len)));
-// where the camera wants to be: on the prompt until "Sorry" appears, then on "Sorry"
-const aimAt = (t, m, at, len, S0) => {
-  const [x, y, w, h] = m.lock;
-  const p = t < at && m.prompt ? m.prompt : [x + w / 2, y + h / 2];
-  return clampCam(p, zoomAt(t, len, S0));
-};
-// deterministic per-frame camera: simulate the spring from the shot start
-const camFor = (lf, m, at, len, S0, first) => {
-  let [x, y] = aimAt(0, m, at, len, S0);
-  if (!first) { x += 26; y -= 8; } // later shots open just off the word and settle onto it
-  let vx = 0, vy = 0;
-  const steps = 4, dt = 1 / FPS / steps;
-  for (let t = 0; t < lf; t++) {
-    const [tx, ty] = aimAt(t, m, at, len, S0);
-    for (let k = 0; k < steps; k++) {
-      vx += (OMEGA * OMEGA * (tx - x) - 2 * OMEGA * vx) * dt; vy += (OMEGA * OMEGA * (ty - y) - 2 * OMEGA * vy) * dt;
-      x += vx * dt; y += vy * dt;
-    }
-  }
-  // slight handheld micro-drift (a few screen px)
-  x += 1.6 * Math.sin(lf / 17 + 1.3) + 0.8 * Math.sin(lf / 6.1);
-  y += 1.1 * Math.sin(lf / 21 + 0.4) + 0.6 * Math.sin(lf / 7.3 + 2);
-  return [x, y];
-};
-
-// camera-app face box: thin white rounded corner brackets that lock on with a small settle
-const FocusBox = ({ x, y, w, h, p }) => {
-  if (p < 0) return null;
-  const s = spring({ frame: p, fps: FPS, config: { damping: 12, stiffness: 190, mass: 0.7 } });
-  const sc = 1.5 - 0.5 * s, op = Math.min(1, p / 3) * (0.95 - 0.12 * Math.min(1, Math.max(0, (p - 10) / 10)));
-  const px = h * 0.5, py = h * 0.34, bw = (w + px * 2) * sc, bh = (h + py * 2) * sc;
-  const L = Math.min(bw, bh) * 0.34, st = 2, r = 8;
-  const c = { position: 'absolute', width: L, height: L, borderColor: '#fff', borderStyle: 'solid', borderWidth: 0 };
-  return (
-    <div style={{ position: 'absolute', left: x + w / 2 - bw / 2, top: y + h / 2 - bh / 2, width: bw, height: bh, opacity: op, filter: 'drop-shadow(0 0 0.8px rgba(0,0,0,.9)) drop-shadow(0 0 2.5px rgba(0,0,0,.45)) drop-shadow(0 0 6px rgba(255,255,255,.5))' }}>
-      <i style={{ ...c, left: 0, top: 0, borderLeftWidth: st, borderTopWidth: st, borderTopLeftRadius: r }} />
-      <i style={{ ...c, right: 0, top: 0, borderRightWidth: st, borderTopWidth: st, borderTopRightRadius: r }} />
-      <i style={{ ...c, left: 0, bottom: 0, borderLeftWidth: st, borderBottomWidth: st, borderBottomLeftRadius: r }} />
-      <i style={{ ...c, right: 0, bottom: 0, borderRightWidth: st, borderBottomWidth: st, borderBottomRightRadius: r }} />
+const PhoneUI = ({ refuse }) => (
+  <div style={{ width: 1500, height: 880, position: 'relative', background: '#0b0b0d' }}>
+    <div style={{ position: 'absolute', left: 540, top: 20, width: 420, height: 840, borderRadius: 54, background: '#000', boxShadow: '0 0 0 2px #2a2a2e, 0 0 0 9px #111' }}>
+      <div style={{ position: 'absolute', left: 0, right: 0, top: 0, height: 120, background: 'rgba(28,28,30,.96)', borderRadius: '54px 54px 0 0', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-end', paddingBottom: 10, gap: 4, font: `500 13px ${APPLE}`, color: '#fff' }}>
+        <Img src={staticFile('agents/manus.png')} style={{ width: 44, height: 44, borderRadius: 22 }} />Manus
+      </div>
+      <div style={{ position: 'absolute', left: 16, right: 16, top: 150, display: 'flex', flexDirection: 'column', gap: 10, font: `400 17px/1.32 ${APPLE}` }}>
+        <div style={{ alignSelf: 'flex-end', maxWidth: 280, padding: '8px 14px', borderRadius: 20, background: '#0a84ff', color: '#fff' }}>Can you book Bellwether for Friday and text Sam?</div>
+        <div style={{ alignSelf: 'flex-start', maxWidth: 290, padding: '8px 14px', borderRadius: 20, background: '#26252a', color: '#fff' }}><Say t={refuse} /></div>
+      </div>
     </div>
+  </div>
+);
+
+const TerminalUI = ({ refuse }) => {
+  const M = MONO + ', Menlo, monospace';
+  return (
+    <AppWin bg="#0f1115" dark title={<div style={{ position: 'absolute', left: 0, right: 0, top: 14, textAlign: 'center', font: `500 14px ${APPLE}`, color: '#8b8f98' }}>alex — agent — 120×40</div>}>
+      <div style={{ position: 'absolute', left: 40, right: 40, top: 70, font: `400 19px/1.7 ${M}`, color: '#d7dae0' }}>
+        <div style={{ color: '#6b7280' }}>~/projects/weekend</div>
+        <div><span style={{ color: '#7aa2f7' }}>❯</span> book bellwether for 2 on friday at 7pm, then text sam</div>
+        <div style={{ height: 18 }} />
+        <div style={{ display: 'flex', gap: 12 }}><span style={{ color: '#e0af68' }}>●</span><span><Say t={refuse} /></span></div>
+        <div style={{ height: 18 }} />
+        <div><span style={{ color: '#7aa2f7' }}>❯</span> <span style={{ display: 'inline-block', width: 11, height: 22, background: '#d7dae0', verticalAlign: 'middle' }} /></div>
+      </div>
+    </AppWin>
   );
 };
 
-// offset of el inside root (layout units, unaffected by preview scaling)
-const offsetIn = (el, root) => { let x = 0, y = 0, n = el; while (n && n !== root) { x += n.offsetLeft; y += n.offsetTop; n = n.offsetParent; } return [x, y]; };
+// the last beat: the word alone on black, same anchor
+const AloneUI = ({ refuse }) => (
+  <div style={{ width: 1500, height: 880, position: 'relative' }}>
+    <div style={{ position: 'absolute', left: 600, top: 420, font: `500 20px ${APPLE}`, color: '#f4f4f6' }}><Say t={refuse} /></div>
+  </div>
+);
+
+// [UI, reply, shot length in frames, words per frame (reply after "Sorry," streams in)]
+const SHOTS = [
+  [GrokBotUI, 'Sorry, I can’t see your computer, so I can’t book that or text Sam for you.', 36, 0.55],
+  [ChatGPTUI, 'Sorry, I don’t have access to your computer.', 24, 0.6],
+  [DevinUI, 'Sorry, I can’t see your screen.', 15, 0.8],
+  [CodexUI, 'Sorry, I can’t do that on your computer.', 11, 1.2],
+  [CapyUI, 'Sorry, I don’t have access to that.', 8, 9],
+  [PhoneUI, 'Sorry, I can’t see your screen.', 6, 9],
+  [TerminalUI, 'Sorry, I don’t have access to your computer.', 5, 9],
+  [GrokBotUI, 'Sorry, I can’t do that on your computer.', 4, 9],
+  [ChatGPTUI, 'Sorry, I can’t see your computer.', 4, 9],
+  [DevinUI, 'Sorry, I don’t have access to that.', 3, 9],
+  [CodexUI, 'Sorry, I can’t see your screen.', 3, 9],
+  [CapyUI, 'Sorry, I can’t see your computer.', 3, 9],
+  [TerminalUI, 'Sorry, I can’t do that on your computer.', 3, 9],
+  [PhoneUI, 'Sorry, I don’t have access to your computer.', 3, 9],
+  [AloneUI, 'Sorry,', 18, 9],
+];
+const SHOT_AT = SHOTS.reduce((a, s) => [...a, a[a.length - 1] + s[2]], [0]);
+const BEATS_LEN = SHOT_AT[SHOTS.length];
+const HOLD = 6, T1 = 42, T2 = 66;
+const TITLE_AT = BEATS_LEN + HOLD;
+const OPEN_LEN = TITLE_AT + T1 + T2;
+const W = 1500, H = 880;
+const SORRY_W = 118; // on-screen width of "Sorry" in every shot (the "face size")
+const AX = 960, AY = 540; // where the centre of "Sorry" sits in every shot
 
 const Opening = () => {
   const f = useCurrentFrame();
@@ -726,12 +719,9 @@ const Opening = () => {
   React.useLayoutEffect(() => {
     const run = () => {
       setM(meas.current.map((root) => {
-        const lk = root.querySelector('[data-lock]');
-        const [lx, ly] = offsetIn(lk, root);
-        const pr = root.querySelector('[data-prompt]');
-        let prompt = null;
-        if (pr) { const [x, y] = offsetIn(pr, root); prompt = [x + pr.offsetWidth / 2, y + pr.offsetHeight / 2]; }
-        return { lock: [lx, ly, lk.offsetWidth, lk.offsetHeight], prompt };
+        const rr = root.getBoundingClientRect(), k = rr.width / W;
+        const r = root.querySelector('[data-lock]').getBoundingClientRect();
+        return [(r.left - rr.left) / k, (r.top - rr.top) / k, r.width / k, r.height / k];
       }));
       continueRender(handle);
     };
@@ -747,21 +737,17 @@ const Opening = () => {
   const i = SHOTS.findIndex((_, k) => f < SHOT_AT[k + 1]);
   let shot = null;
   if (i >= 0) {
-    const [UI, t, rate, at, len, S0] = SHOTS[i];
-    const lf = f - SHOT_AT[i], m = M[i];
-    const S = zoomAt(lf, len, S0);
-    const [cx, cy] = camFor(lf, m, at, len, S0, i === 0);
-    const lockAt = at + (i === 0 ? 7 : 2); // the box lands once the word is on screen (and, first shot, once the camera arrives)
-    const rack = interpolate(lf, [lockAt - 2, lockAt + 9], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp', easing: IO });
-    const [lx, ly, lw, lh] = m.lock;
-    const tf = `translate(${960 - cx * S}px, ${540 - cy * S}px) scale(${S})`;
-    const ui = <StreamCtx.Provider value={{ f: lf, at, rate }}><UI f={100} refuse={t} /></StreamCtx.Provider>;
-    const mask = `radial-gradient(ellipse ${lw * 0.95 + 40}px ${lh * 1.15 + 22}px at ${lx + lw / 2}px ${ly + lh / 2}px, #000 55%, transparent 100%)`;
+    const [UI, t, , rate] = SHOTS[i];
+    const lf = f - SHOT_AT[i];
+    const [lx, ly, lw, lh] = M[i];
+    const S = SORRY_W / lw; // match the word's size...
+    const tx = AX - (lx + lw / 2) * S, ty = AY - (ly + lh / 2) * S; // ...and pin its centre to the anchor
+    // "Sorry," is on screen from the first frame of each shot; the rest streams in after it
     shot = (
-      <AbsoluteFill style={{ overflow: 'hidden', background: C.bg }}>
-        <div style={{ position: 'absolute', left: 0, top: 0, width: W, height: H, transformOrigin: '0 0', transform: tf, filter: rack > 0.01 ? `blur(${BLUR * rack}px)` : 'none' }}>{ui}</div>
-        {rack > 0.01 && <div style={{ position: 'absolute', left: 0, top: 0, width: W, height: H, transformOrigin: '0 0', transform: tf, WebkitMaskImage: mask, maskImage: mask }}>{ui}</div>}
-        <FocusBox x={960 + (lx - cx) * S} y={540 + (ly - cy) * S} w={lw * S} h={lh * S} p={lf - lockAt} />
+      <AbsoluteFill style={{ overflow: 'hidden', background: '#000' }}>
+        <div style={{ position: 'absolute', left: 0, top: 0, width: W, height: H, transformOrigin: '0 0', transform: `translate(${tx}px, ${ty}px) scale(${S})` }}>
+          <StreamCtx.Provider value={{ f: lf, at: -3, rate }}><UI f={100} refuse={t} /></StreamCtx.Provider>
+        </div>
       </AbsoluteFill>
     );
   }
@@ -1217,7 +1203,7 @@ const STORY_LEN = LAP + LAP_LEN - SKIP;
 const STORY_AT = OPEN_LEN - 6;
 const SCENES = [
   // [from, dur, Scene, inF, outF]
-  [0, OPEN_LEN, Opening, 8, 6], [STORY_AT, STORY_LEN, StoryScene, 6, 1], [STORY_AT + STORY_LEN - 30, 110, EndScene, 16, 1],
+  [0, OPEN_LEN, Opening, 1, 6], [STORY_AT, STORY_LEN, StoryScene, 6, 1], [STORY_AT + STORY_LEN - 30, 110, EndScene, 16, 1],
 ];
 export const DURATION = STORY_AT + STORY_LEN - 30 + 110;
 
