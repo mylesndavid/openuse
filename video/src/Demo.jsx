@@ -48,7 +48,7 @@ const AgentMark = ({ id, size = 40, radius }) => {
 
 const Backdrop = () => {
   const f = useCurrentFrame();
-  const beam = lerp(f, 0, 60, 0, 1) * lerp(f, STORY_AT + 4, STORY_AT + 36, 1, 0);
+  const beam = 0; // no beam: the whole film stays on the intro's plain dark ground
   const sway = Math.sin(f / 70) * 18;
   return (
     <AbsoluteFill style={{ background: C.bg, overflow: 'hidden' }}>
@@ -620,7 +620,7 @@ const Say = ({ t }) => {
 };
 
 const SamAvatar = ({ size, r }) => <div style={{ width: size, height: size, borderRadius: r, background: 'linear-gradient(140deg,#8fd0c0,#3f8f86)', color: '#fff', display: 'grid', placeItems: 'center', font: `700 ${size * 0.52}px ${APPLE}`, flex: 'none' }}>S</div>;
-const GrokBotUI = ({ refuse }) => {
+const GrokBotUI = ({ refuse, extra }) => {
   const L = '"Lato", ' + APPLE;
   return (
     <AppWin bg="#fff">
@@ -641,7 +641,12 @@ const GrokBotUI = ({ refuse }) => {
           <div><div><b>Alex</b> <span style={{ color: '#616061', fontSize: 15 }}>8:04 PM</span></div><div data-prompt="1">{PROMPT}</div></div></div>
         <div style={{ display: 'flex', gap: 16 }}><Img src={staticFile('agents/grokbot.png')} style={{ width: 46, height: 46, borderRadius: 9, flex: 'none' }} />
           <div><div><b>Grok Bot</b> <span style={{ font: `700 12px ${L}`, color: '#616061', background: '#e8e8e8', padding: '2px 5px', borderRadius: 3 }}>APP</span> <span style={{ color: '#616061', fontSize: 15 }}>8:04 PM</span></div><div style={{ maxWidth: 820 }}><Say t={refuse} /></div></div></div>
+        {extra && extra.o > 0.001 && (
+          <div data-extra="1" style={{ display: 'flex', gap: 16, opacity: Math.min(1, extra.o), transform: `translateY(${(1 - Math.min(1, extra.o)) * 12}px)` }}><Img src={staticFile('agents/grokbot.png')} style={{ width: 46, height: 46, borderRadius: 9, flex: 'none' }} />
+            <div><div><b>Grok Bot</b> <span style={{ font: `700 12px ${L}`, color: '#616061', background: '#e8e8e8', padding: '2px 5px', borderRadius: 3 }}>APP</span> <span style={{ color: '#616061', fontSize: 15 }}>8:05 PM</span></div><div style={{ maxWidth: 820 }}>{extra.body}</div></div></div>
+        )}
       </div>
+      {extra && extra.typing > 0.01 && <div style={{ position: 'absolute', left: 362, bottom: 4, font: `400 14px ${L}`, color: '#616061', opacity: extra.typing }}><b>Grok Bot</b> is typing…</div>}
       <div style={{ position: 'absolute', left: 360, right: 30, bottom: 26, height: 96, borderRadius: 10, boxShadow: 'inset 0 0 0 1px #bbbabb', padding: '16px 18px', font: `400 18px ${L}`, color: '#8a8a8a' }}>Message Grok Bot</div>
     </AppWin>
   );
@@ -712,11 +717,7 @@ const BEATS_LEN = SHOT_AT[SHOTS.length];
 // "Sorry," alone -> backspaced -> "Unblock your agent." typed at the same spot -> grows to centre
 const AL = { caret: 4, del: 16, del1: 28, type: 36, type1: 60, grow: 72, grow1: 92, out: 102, len: 112 };
 const ALONE_AT = BEATS_LEN;
-const T2_AT = ALONE_AT + AL.out, T2 = 10;
-// hinge: back to the same Grok Bot shot, same framing, now it says "On it." then the camera pulls back to a card
-const HINGE_AT = T2_AT + T2;
-const HG = { at: 4, rate: 0.45, pull: 44, pull1: 76, len: 80 };
-const OPEN_LEN = HINGE_AT + HG.len;
+const OPEN_LEN = ALONE_AT + AL.len;
 const W = 1500, H = 880;
 const SORRY_W = 118; // on-screen width of "Sorry" in every shot (the "face size")
 const AX = 960, AY = 540; // where the centre of "Sorry" sits in every shot
@@ -785,27 +786,12 @@ const Opening = () => {
         </div>
       </AbsoluteFill>
     );
-  } else if (f < T2_AT + 12) {
+  } else if (f < ALONE_AT + AL.len) {
     shot = <AloneBeat a={f - ALONE_AT} m={M[M.length - 1]} />;
-  }
-  let hinge = null;
-  if (f >= HINGE_AT) {
-    const h = f - HINGE_AT;
-    const [tx0, ty0, S0] = lockXf(M[0]);
-    const p = lerp(h, HG.pull, HG.pull1, 0, 1, IO);
-    const S = S0 * Math.pow(CARD_S / S0, p), tx = tx0 + (CARD_X - tx0) * p, ty = ty0 + (CARD_Y - ty0) * p;
-    hinge = (
-      <AbsoluteFill style={{ overflow: 'hidden', background: `rgba(0,0,0,${1 - p})` }}>
-        <div style={{ position: 'absolute', left: 0, top: 0, width: W, height: H, transformOrigin: '0 0', transform: `translate(${tx}px, ${ty}px) scale(${S})` }}>
-          <StreamCtx.Provider value={{ f: h, at: HG.at, rate: HG.rate }}><GrokBotUI refuse={ONIT} /></StreamCtx.Provider>
-        </div>
-      </AbsoluteFill>
-    );
   }
   return (
     <AbsoluteFill style={{ overflow: 'hidden' }}>
       {shot}
-      {hinge}
     </AbsoluteFill>
   );
 };
@@ -824,6 +810,7 @@ const ICONS = {
 const AgentIcon = ({ id, size = 20 }) => {
   const r = size * 0.24;
   if (id === 'capy') return <AgentMark id="capy" size={size} radius={r} />;
+  if (id === 'grokbot') return <AgentMark id="grokbot" size={size} radius={r} />;
   if (id === 'gemini') return <div style={{ width: size, height: size, borderRadius: r, background: '#fff', display: 'grid', placeItems: 'center', flex: 'none' }}><Logo name="googlegemini" size={size * 0.66} color="#4285f4" /></div>;
   if (id === 'copilot') return <div style={{ width: size, height: size, borderRadius: r, background: '#000', display: 'grid', placeItems: 'center', flex: 'none' }}><Logo name="githubcopilot" size={size * 0.66} color="#fff" /></div>;
   if (id === 'windsurf') return <div style={{ width: size, height: size, borderRadius: r, background: '#0b100f', display: 'grid', placeItems: 'center', flex: 'none' }}><Logo name="windsurf" size={size * 0.66} color="#fff" /></div>;
@@ -1228,156 +1215,121 @@ const LaptopLayer = ({ L }) => {
 };
 
 // ======================================================================
-// Cloud: the "On it." card folds up into Grok Bot, "Any agent, anywhere."
-// and "anywhere." breaks into a soft cloud layer the agents live in.
-// A thin line runs from Grok Bot down into the laptop: outside your Mac, driving it.
+// Switch: side by side. Grok Bot said sorry; you flip it on in openuse;
+// Grok Bot answers again. Then one slow zoom into the new reply.
 // ======================================================================
-// story-local frames (0 = first frame of the story, card centred)
-const CS = { shrink: 8, shrink1: 38, any: 40, where: 74, burst: 112, agents: 150, lap: 172 };
-const NODE = [960, 128];
-const rnd = (n) => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
-const W1 = 596, W2 = 536, GAP = 34; // approx widths of "Any agent," and "anywhere." at 128px
-const TAG_Y = 560, ANY = 'anywhere.';
-const letterX = (i) => 960 - (W1 + GAP + W2) / 2 + W1 + GAP + ((i + 0.5) * W2) / ANY.length;
-const burstAt = (i) => CS.burst + i * 1.6;
-const PARTS = 20;
-const CLOUD = [[960, 120, 1100, 260, 0.16], [560, 150, 760, 200, 0.11], [1380, 140, 820, 210, 0.11], [260, 110, 620, 170, 0.07], [1680, 120, 640, 180, 0.07], [800, 70, 600, 140, 0.08], [1140, 190, 700, 160, 0.08]];
-const PEERS = [['chatgpt', 'ChatGPT', 650, 166], ['devin', 'Devin', 790, 104], ['capy', 'Capy', 1130, 104], ['manus', 'Manus', 1270, 166]];
-
 const CloudGlyph = ({ size = 18, color = 'currentColor' }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" style={{ display: 'block', flex: 'none' }}><path d="M7.2 18.5h10.2a4.1 4.1 0 0 0 .5-8.17A6 6 0 0 0 6.5 9.3a4.6 4.6 0 0 0 .7 9.2z" fill="none" stroke={color} strokeWidth="1.8" strokeLinejoin="round" /></svg>
 );
+const SURE = 'Sure, I’ll take care of it.';
+const SW = { in: 12, cur: 14, press: 42, typing: 52, reply: 66, zoom: 76, zoom1: 112, len: 150 };
+const GS = 0.6, GW = W * GS, GH = H * GS, PW = 640, GAPX = 50;
+const GX = (1920 - (GW + GAPX + PW)) / 2, GY = (1080 - GH) / 2, PX = GX + GW + GAPX;
+const ROW = { x: PX + 28, y: GY + 48 + 132, w: PW - 56, h: 108 };
+const KNOB = [ROW.x + ROW.w - 24 - 64, ROW.y + ROW.h / 2]; // switch centre
+const REPLY = [505, 318]; // centre of the new reply, in Grok Bot window coords (measured from stills)
+const ZOOM = 3.2;
 
-const Tagline = ({ s }) => {
-  const a = sp(s, CS.any), b = sp(s, CS.any + 5), w = sp(s, CS.where);
-  const slide = (1 - w) * ((W2 + GAP) / 2);
-  const out = lerp(s, CS.burst + 4, CS.burst + 22, 1, 0);
-  const word = (p) => ({ display: 'inline-block', opacity: p * out, transform: `translateY(${(1 - p) * 50}px)`, filter: `blur(${(1 - p) * 14}px)` });
-  return (
-    <div style={{ position: 'absolute', left: 0, right: 0, top: TAG_Y - 66, display: 'flex', justifyContent: 'center', font: `600 128px/1.04 ${SANS}`, letterSpacing: '-0.045em', color: C.text, whiteSpace: 'nowrap' }}>
-      <div style={{ display: 'flex', gap: GAP, transform: `translateX(${slide}px)` }}>
-        <span style={{ ...word(a), color: C.acc }}>Any</span>
-        <span style={{ ...word(b) }}><span style={{ color: C.acc }}>agent</span>,</span>
-        <span style={{ display: 'inline-block', opacity: w, transform: `translateY(${(1 - w) * 50}px)`, filter: `blur(${(1 - w) * 14}px)` }}>
-          {ANY.split('').map((ch, i) => {
-            const k = lerp(s, burstAt(i), burstAt(i) + 10, 0, 1, Easing.linear);
-            return <span key={i} style={{ display: 'inline-block', opacity: 1 - k, transform: `translateY(${-k * 30}px) scale(${1 + k * 0.15})`, filter: `blur(${k * 10}px)` }}>{ch}</span>;
-          })}
-        </span>
-      </div>
+const AgentRow = ({ id, name, on, sub, y, dim, big }) => (
+  <div style={{ position: 'absolute', left: 28, top: y, width: PW - 56, height: big ? 108 : 70, borderRadius: 16, background: C.panel2, opacity: dim ? 0.42 : 1, boxShadow: `0 0 0 ${on > 0.5 ? 1.5 : 1}px ${on > 0.5 ? 'rgba(61,92,255,.75)' : C.line}, 0 0 ${70 * on}px rgba(61,92,255,${0.22 * on})`, display: 'flex', alignItems: 'center', gap: big ? 18 : 14, padding: big ? '0 24px' : '0 20px' }}>
+    <AgentIcon id={id} size={big ? 56 : 38} />
+    <div>
+      <div style={{ font: `600 ${big ? 27 : 20}px ${SANS}`, letterSpacing: '-0.02em', color: C.text }}>{name}</div>
+      {sub && <div style={{ font: `400 16px ${MONO}`, color: on > 0.5 ? C.accHi : C.faint, marginTop: 5 }}>{sub}</div>}
     </div>
-  );
-};
+    <div style={{ marginLeft: 'auto' }}><Switch on={on} w={big ? 120 : 76} h={big ? 66 : 42} /></div>
+  </div>
+);
 
-const Particles = ({ s }) => {
-  if (s < CS.burst) return null;
-  const dots = [];
-  for (let i = 0; i < ANY.length; i++) {
-    for (let k = 0; k < PARTS; k++) {
-      const n = i * PARTS + k;
-      const t0 = burstAt(i) + rnd(n) * 4, t1 = t0 + 40 + rnd(n + 7) * 22;
-      if (s < t0) continue;
-      const t = lerp(s, t0, t1, 0, 1, EASE);
-      const sx = letterX(i) + (rnd(n + 1) - 0.5) * 56, sy = TAG_Y + (rnd(n + 2) - 0.5) * 90;
-      const u = rnd(n + 3) - 0.5, ex = 960 + Math.sign(u) * Math.pow(Math.abs(u) * 2, 1.4) * 720, ey = NODE[1] - 50 + rnd(n + 4) * 110 + Math.abs(u) * 30;
-      const x = sx + (ex - sx) * t + Math.sin(s / 38 + n) * 5 * t + (1 - t) * t * (rnd(n + 5) - 0.5) * 260;
-      const y = sy + (ey - sy) * t;
-      const size = 2.5 + rnd(n + 6) * 5;
-      const o = Math.min(1, (s - t0) / 4) * (1 - t * (0.65 - rnd(n + 8) * 0.3));
-      dots.push(<i key={n} style={{ position: 'absolute', left: x - size / 2, top: y - size / 2, width: size, height: size, borderRadius: '50%', background: '#e6eaff', opacity: o, boxShadow: `0 0 ${6 + size * 2}px rgba(125,147,255,.7)` }} />);
-    }
-  }
-  return <AbsoluteFill>{dots}</AbsoluteFill>;
-};
-
-const CloudLayer = ({ s, L, fade }) => {
-  const shift = L > 0 ? -(lapCam(L)[0] - 0.6) * 160 : 0;
-  const haze = lerp(s, CS.burst + 14, CS.burst + 64, 0, 1);
-  const node = lerp(s, CS.shrink + 20, CS.shrink1 + 2, 0, 1);
-  const lab = sp(s, CS.agents + 10);
-  const dim = L > 0 ? lerp(L, SCR - 10, SCR + 24, 1, 0.45) : 1;
+const SwitchScene = () => {
+  const f = useCurrentFrame();
+  const enter = lerp(f, 0, SW.in, 0, 1, Easing.linear);
+  const on = f < SW.press ? 0 : Math.min(1, Math.max(0, pop(f, SW.press)));
+  const [cx, cy] = track(f, [[0, 1560, 930], [SW.cur, 1560, 930], [SW.press - 4, KNOB[0] - 6, KNOB[1] - 2], [SW.press + 30, KNOB[0] - 6, KNOB[1] - 2], [SW.press + 50, KNOB[0] + 60, KNOB[1] + 140]]);
+  const typing = lerp(f, SW.typing, SW.typing + 4, 0, 1, Easing.linear) * lerp(f, SW.reply - 2, SW.reply + 2, 1, 0, Easing.linear);
+  const extra = { o: sp(f, SW.reply), typing, body: <StreamCtx.Provider value={{ f, at: SW.reply + 2, rate: 0.5 }}><Say t={SURE} /></StreamCtx.Provider> };
+  // zoom: the reply's centre glides to frame centre while scale grows geometrically
+  const z = lerp(f, SW.zoom, SW.zoom1, 0, 1, IO);
+  const rx = GX + REPLY[0] * GS, ry = GY + REPLY[1] * GS;
+  const S = Math.pow(ZOOM, z), px = rx + (960 - rx) * z, py = ry + (540 - ry) * z;
+  const tx = px - rx * S, ty = py - ry * S;
+  const sideO = 1 - lerp(f, SW.zoom, SW.zoom + 24, 0, 1, Easing.linear);
   return (
-    <AbsoluteFill style={{ opacity: fade, transform: `translateY(${shift}px)` }}>
-      {CLOUD.map(([x, y, w, h, a], i) => (
-        <div key={i} style={{ position: 'absolute', left: x - w / 2 + Math.sin(s / 80 + i * 2) * 14, top: y - h / 2, width: w, height: h, borderRadius: '50%', opacity: haze, background: `radial-gradient(closest-side, rgba(170,184,255,${a}), rgba(110,130,255,${a * 0.35}) 60%, transparent)` }} />
-      ))}
-      <Particles s={s} />
-      {PEERS.map(([id, name, x, y], i) => {
-        const p = sp(s, CS.agents + i * 4);
-        return (
-          <div key={id} style={{ position: 'absolute', left: x - 21, top: y - 21 + (1 - p) * 16, opacity: p * 0.85 * dim, display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-            <AgentIcon id={id} size={42} />
-            <div style={{ position: 'absolute', top: 52, font: `500 14px ${MONO}`, color: C.faint, whiteSpace: 'nowrap' }}>{name}</div>
-          </div>
-        );
-      })}
-      <div style={{ position: 'absolute', left: NODE[0] - 34, top: NODE[1] - 34, opacity: node, transform: `scale(${0.7 + 0.3 * node})` }}>
-        <div style={{ borderRadius: 18, boxShadow: `0 0 0 1px ${C.line2}, 0 0 44px rgba(61,92,255,${0.55 * node})` }}><AgentMark id="grokbot" size={68} radius={18} /></div>
-        <div style={{ position: 'absolute', left: 34, top: 82, transform: 'translateX(-50%)', display: 'flex', alignItems: 'center', gap: 8, font: `500 16px ${MONO}`, color: C.mute, whiteSpace: 'nowrap', opacity: lab }}>Grok Bot<span style={{ color: C.faint }}>·</span><CloudGlyph size={17} color={C.mute} />cloud</div>
+    <AbsoluteFill style={{ overflow: 'hidden', opacity: enter }}>
+      <div style={{ position: 'absolute', left: 0, top: 0, width: 1920, height: 1080, transformOrigin: '0 0', transform: `translate(${tx}px, ${ty}px) scale(${S})` }}>
+        <div style={{ position: 'absolute', left: GX, top: GY, width: W, height: H, transformOrigin: '0 0', transform: `scale(${GS})` }}>
+          <StreamCtx.Provider value={{ f: 1e9, at: 0, rate: 1 }}><GrokBotUI refuse="Sorry, I can’t see your computer." extra={extra} /></StreamCtx.Provider>
+        </div>
+        <div style={{ opacity: sideO }}>
+          <Window w={PW} h={GH} style={{ left: PX, top: GY }} title={<div style={{ marginLeft: 14, display: 'flex', alignItems: 'center', gap: 10, font: `600 17px ${SANS}`, color: C.mute }}><OUMark size={13} />openuse</div>}>
+            <div style={{ position: 'absolute', left: 28, top: 34, font: `600 34px ${SANS}`, letterSpacing: '-0.03em', color: C.text }}>Agents</div>
+            <div style={{ position: 'absolute', left: 28, top: 84, font: `400 18px ${SANS}`, color: C.mute }}>Choose who can use this Mac.</div>
+            <AgentRow big id="grokbot" name="Grok Bot" on={on} sub={on > 0.5 ? 'Can use this Mac' : 'Can’t see this Mac'} y={132} />
+            <AgentRow id="chatgpt" name="ChatGPT" on={0} y={262} dim />
+            <AgentRow id="devin" name="Devin" on={0} y={346} dim />
+          </Window>
+          <Cursor x={cx} y={cy} user press={pressAt(f, [SW.press - 2])} />
+        </div>
       </div>
     </AbsoluteFill>
   );
 };
 
-// the thin link from Grok Bot in the cloud down into the laptop; pulses travel down it
-const Link = ({ L, fade }) => {
-  if (L < 10) return null;
-  const shift = -(lapCam(L)[0] - 0.6) * 160;
-  const [x0, y0] = [NODE[0], NODE[1] + 66 + shift];
-  const [x1, y1] = screenTop(L);
-  const g = lerp(L, 12, 36, 0, 1, IO);
-  const xe = x0 + (x1 - x0) * g, ye = y0 + (y1 - y0) * g;
-  const live = L > 36;
+// ======================================================================
+// Work: Grok Bot drives the Mac (booking, then the text to Sam), sped up.
+// ======================================================================
+const WK = { lead: 10, rate: 1.5, len: 236 };
+const WorkScene = () => {
+  const L = useCurrentFrame();
+  const sf = Math.max(0, (L - WK.lead) * WK.rate);
+  const rise = sp(L, 0, { damping: 26, stiffness: 90 });
+  const [S, rotY, rotX, tx, ty] = keys(sf, [[0, [0.7, -12, 11, 10, 50]], [160, [0.72, -12, 11, 10, 50]], [205, [0.73, -17, 12, 24, 40]], [340, [0.73, -17, 12, 24, 40]]]);
   return (
-    <AbsoluteFill style={{ opacity: fade }}>
-      <svg width="1920" height="1080" style={{ position: 'absolute', inset: 0 }}>
-        <line x1={x0} y1={y0} x2={xe} y2={ye} stroke="rgba(61,92,255,.35)" strokeWidth="9" strokeLinecap="round" style={{ filter: 'blur(4px)' }} />
-        <line x1={x0} y1={y0} x2={xe} y2={ye} stroke={C.accHi} strokeWidth="2" strokeLinecap="round" />
-        {live && [0, 1, 2].map((j) => {
-          const t = (((L - 36 + j * 16) % 48) + 48) % 48 / 48;
-          return <circle key={j} cx={x0 + (x1 - x0) * t} cy={y0 + (y1 - y0) * t} r="3.5" fill="#fff" opacity={Math.sin(Math.PI * t)} style={{ filter: 'drop-shadow(0 0 6px #7d93ff)' }} />;
-        })}
-        {live && <circle cx={x1} cy={y1} r={4 + 2 * sp(L, 36)} fill="#fff" style={{ filter: 'drop-shadow(0 0 10px #7d93ff)' }} />}
-      </svg>
+    <AbsoluteFill style={{ overflow: 'hidden' }}>
+      <div style={{ position: 'absolute', left: 960 - 900, top: 780, width: 1800, height: 500, borderRadius: '50%', background: 'radial-gradient(closest-side, rgba(61,92,255,.2), transparent)' }} />
+      <AbsoluteFill style={{ perspective: 2600, perspectiveOrigin: '50% 40%', transform: `translate(${tx}px, ${ty + (1 - rise) * 60}px) scale(${S * (0.96 + 0.04 * rise)})`, transformOrigin: '50% 50%' }}>
+        <div style={{ position: 'absolute', inset: 0, transformStyle: 'preserve-3d', transform: 'translateY(-60px)' }}>
+          <MacBook f={sf} rotY={rotY} rotX={rotX} />
+        </div>
+      </AbsoluteFill>
     </AbsoluteFill>
   );
 };
 
-// the "On it." Grok Bot card from the Opening folds up into the Grok Bot node in the cloud
-const GrokCard = ({ s }) => {
-  const p = lerp(s, CS.shrink, CS.shrink1, 0, 1, IO);
-  if (p >= 1) return null;
-  const x = 960 + (NODE[0] - 960) * p, y = 540 + (NODE[1] - 540) * p, sc = CARD_S * Math.pow(0.06 / CARD_S, p);
+// ======================================================================
+// End card: typed like the intro. "Any agent," pause, "anywhere." then openuse.sh
+// ======================================================================
+const TAG1 = 'Any agent,', TAG2 = ' anywhere.';
+const EC = { t1: 6, t1e: 22, t2: 44, t2e: 60, brand: 74, len: 128 };
+const EndCard = () => {
+  const f = useCurrentFrame();
+  const n1 = Math.floor(lerp(f, EC.t1, EC.t1e, 0, TAG1.length, Easing.linear));
+  const n2 = Math.floor(lerp(f, EC.t2, EC.t2e, 0, TAG2.length, Easing.linear));
+  const busy = (f >= EC.t1 && f < EC.t1e) || (f >= EC.t2 && f < EC.t2e);
+  const caretOn = f < EC.brand + 10 && (busy || Math.floor(f / 8) % 2 === 0);
+  const b = sp(f, EC.brand);
   return (
-    <AbsoluteFill>
-      <div style={{ position: 'absolute', left: 0, top: 0, width: W, height: H, transformOrigin: '0 0', transform: `translate(${x - (W / 2) * sc}px, ${y - (H / 2) * sc}px) scale(${sc})`, opacity: lerp(p, 0.55, 0.95, 1, 0, Easing.linear), borderRadius: 24, overflow: 'hidden' }}>
-        <GrokBotUI refuse={ONIT} />
+    <AbsoluteFill style={{ background: '#000', alignItems: 'center', justifyContent: 'center' }}>
+      <div style={{ position: 'relative', font: `600 124px/1 ${SANS}`, letterSpacing: '-0.045em', color: C.text, whiteSpace: 'nowrap', transform: `translateY(${-50 * b}px)` }}>
+        <span style={{ visibility: 'hidden' }}>{TAG1 + TAG2}</span>
+        <span style={{ position: 'absolute', left: 0, top: 0 }}>{TAG1.slice(0, n1)}{TAG2.slice(0, n2)}<Caret on={caretOn} /></span>
+      </div>
+      <div style={{ position: 'absolute', top: 640, display: 'flex', alignItems: 'center', gap: 16, opacity: b, transform: `translateY(${(1 - b) * 14}px)`, font: `500 34px ${MONO}`, color: C.mute }}>
+        <OUMark size={26} /><span style={{ color: C.text, font: `600 38px ${SANS}`, letterSpacing: '-0.03em' }}>openuse</span><span style={{ color: C.faint }}>·</span>openuse.sh
       </div>
     </AbsoluteFill>
   );
 };
-const StoryScene = () => {
-  const s = useCurrentFrame();
-  const L = s - CS.lap;
-  const fade = L > 0 ? lerp(L, LAP_LEN - 34, LAP_LEN - 4, 1, 0, Easing.linear) : 1;
-  return (
-    <AbsoluteFill>
-      {L > -2 && <LaptopLayer L={Math.max(0, L)} />}
-      <CloudLayer s={s} L={L} fade={fade} />
-      <Link L={L} fade={fade} />
-      {s < CS.burst + 30 && <Tagline s={s} />}
-      <GrokCard s={s} />
-    </AbsoluteFill>
-  );
-};
 
-const STORY_LEN = CS.lap + LAP_LEN;
-const STORY_AT = OPEN_LEN - 1;
+const SWITCH_AT = OPEN_LEN - 4;
+const WORK_AT = SWITCH_AT + SW.len - 12;
+const END_AT = WORK_AT + WK.len - 10;
+const STORY_AT = SWITCH_AT;
 const SCENES = [
   // [from, dur, Scene, inF, outF]
-  [0, OPEN_LEN, Opening, 1, 1], [STORY_AT, STORY_LEN, StoryScene, 1, 1], [STORY_AT + STORY_LEN - 30, 110, EndScene, 16, 1],
+  [0, OPEN_LEN, Opening, 1, 1], [SWITCH_AT, SW.len, SwitchScene, 1, 12], [WORK_AT, WK.len, WorkScene, 12, 10], [END_AT, EC.len, EndCard, 10, 1],
 ];
-export const DURATION = STORY_AT + STORY_LEN - 30 + 110;
+export const DURATION = END_AT + EC.len;
 
 export const Demo = () => (
   <AbsoluteFill style={{ background: C.bg, fontFamily: SANS }}>
