@@ -59,6 +59,15 @@ npm start
 
 `npm run dist:linux` produces an unpacked build in `dist/linux-unpacked/`.
 
+The deb installs to `/opt/openuse` and its post-install step restores mode 4755 on
+Chromium's sandbox helper — without that, the app aborts at launch with
+`SUID sandbox helper binary ... not configured correctly`. Use the deb if you can.
+
+The **AppImage cannot work with the sandbox on**: its squashfs image is read-only, so the
+setuid helper cannot exist, and Ubuntu 23.10+ blocks the unprivileged user namespaces
+Chromium falls back to. Run it with `--no-sandbox`, which is the weakest configuration
+available, or install the deb instead.
+
 ### Wayland
 
 Everything works, but input injection has two paths and the app picks one:

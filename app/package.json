@@ -14,7 +14,7 @@
     "start": "npm run native && npm run sync && electron .",
     "dist": "npm run native && npm run sync && electron-builder --dir",
     "dist:mac": "npm run native && npm run sync && electron-builder --mac --dir",
-    "dist:linux": "npm run native && npm run sync && electron-builder --linux --dir",
+    "dist:linux": "npm run native && npm run sync && electron-builder --linux --dir -c.productName=openuse",
     "icon": "electron scripts/render-icon.js",
     "sync": "mkdir -p src/relay && cp ../server/src/*.js src/relay/",
     "release": "scripts/release.sh",
@@ -49,6 +49,9 @@
       "entitlements": "build/entitlements.mac.plist",
       "entitlementsInherit": "build/entitlements.mac.plist",
       "notarize": false
+    },
+    "deb": {
+      "afterInstall": "build/after-install.sh"
     },
     "linux": {
       "category": "Development",

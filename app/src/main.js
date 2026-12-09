@@ -22,9 +22,19 @@ const AD_BIN = path.join(RES, 'agent-desktop', 'agent-desktop');
 const ASSETS = path.join(__dirname, 'assets');
 const IS_MAC = process.platform === 'darwin';
 const IS_LINUX = process.platform === 'linux';
-const KILL_SHORTCUT = 'CommandOrControl+Shift+Escape';
-const KILL_LABEL = IS_MAC ? '⌘⇧esc' : 'Ctrl+Shift+Esc';
-const KILL_CAPS = IS_MAC ? ['⌘', '⇧', 'esc'] : ['Ctrl', 'Shift', 'Esc'];
+// Stop-instantly is the app's safety promise, so a key that is already taken by the
+// desktop must not silently leave the user without one: try a short list and use the
+// first that binds, then report the label that actually works.
+const KILL_CHOICES = IS_MAC
+  ? [{ keys: 'CommandOrControl+Shift+Escape', label: '⌘⇧esc', caps: ['⌘', '⇧', 'esc'] }]
+  : [
+      { keys: 'Control+Shift+Escape', label: 'Ctrl+Shift+Esc', caps: ['Ctrl', 'Shift', 'Esc'] },
+      { keys: 'Control+Alt+Shift+Escape', label: 'Ctrl+Alt+Shift+Esc', caps: ['Ctrl', 'Alt', 'Shift', 'Esc'] },
+      { keys: 'Control+Shift+Backspace', label: 'Ctrl+Shift+Backspace', caps: ['Ctrl', 'Shift', 'Backspace'] },
+    ];
+let killKeys = KILL_CHOICES[0].keys;
+let KILL_LABEL = KILL_CHOICES[0].label;
+let KILL_CAPS = KILL_CHOICES[0].caps;
 
 // A Wayland session only hands out pixels through the desktop portal, and Chromium's
 // PipeWire capturer is what speaks to it. Harmless on X11, required on Wayland.
@@ -1206,10 +1216,23 @@ app.whenReady().then(async () => {
     console.warn('[open-use] no system tray available here:', err.message);
   }
 
-  const bound = globalShortcut.register(KILL_SHORTCUT, () => {
+  const stop = () => {
     if (config.enabled) setEnabled(false, { reason: `Turned off with ${KILL_LABEL}. Agents can't control this computer.` });
-  });
-  if (!bound) console.warn(`[open-use] ${KILL_LABEL} is already taken on this desktop; the stop shortcut will not work`);
+  };
+  let boundKeys = null;
+  for (const choice of KILL_CHOICES) {
+    if (!globalShortcut.register(choice.keys, stop)) continue;
+    boundKeys = choice.keys;
+    killKeys = choice.keys;
+    KILL_LABEL = choice.label;
+    KILL_CAPS = choice.caps;
+    break;
+  }
+  if (!boundKeys) {
+    console.warn('[open-use] no stop shortcut could be registered on this desktop; turn Use off from the window or tray');
+  } else if (boundKeys !== KILL_CHOICES[0].keys) {
+    console.warn(`[open-use] ${KILL_CHOICES[0].label} was taken, so the stop shortcut is now ${KILL_LABEL}`);
+  }
 
   if (config.enabledUntil) {
     const left = config.enabledUntil - Date.now();
