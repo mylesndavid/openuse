@@ -56,6 +56,8 @@ export default {
     const url = new URL(req.url);
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
 
+    if (url.hostname === 'www.openuse.sh') return Response.redirect(`https://openuse.sh${url.pathname}${url.search}`, 301);
+
     // Stable links: the latest signed DMG on GitHub Releases, and the repo.
     if (url.pathname === '/download' || url.pathname === '/download/') return Response.redirect(`${REPO}/releases/latest/download/openuse-mac.dmg`, 302);
     if (url.pathname === '/github') return Response.redirect(REPO, 302);
