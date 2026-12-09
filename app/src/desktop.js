@@ -15,6 +15,10 @@ const MAX_WIDTH = 1568;
 // Model clients shrink images above ~1.15 megapixels, which blurs small text and skews
 // coordinates. Staying under it means the agent sees exactly what we send.
 const MAX_PIXELS = 1_150_000;
+// Many clients still shrink anything wider than 1024 px, so that's the default: what the
+// agent sees is exactly the coordinate space we use. size "large" opts into more detail.
+const DEFAULT_WIDTH = 1024;
+const widthFor = (d, size) => Math.floor(size === 'large' ? Math.min(d.width, MAX_WIDTH, Math.sqrt(MAX_PIXELS * (d.width / d.height))) : Math.min(d.width, DEFAULT_WIDTH));
 
 class Desktop {
   constructor({ helperPath, onPointer }) {
@@ -91,11 +95,11 @@ class Desktop {
     return img;
   }
 
-  async screenshot({ display = 1 } = {}) {
+  async screenshot({ display = 1, size: wanted } = {}) {
     const d = this.displays()[display - 1];
     if (!d) throw new Error(`No display ${display}. This computer has ${this.displays().length}.`);
     let img = await this.capture(display);
-    const targetW = Math.floor(Math.min(d.width, MAX_WIDTH, Math.sqrt(MAX_PIXELS * (d.width / d.height))));
+    const targetW = widthFor(d, wanted);
     const scale = targetW / d.width; // image px per point
     img = img.resize({ width: targetW, quality: 'best' });
     const size = img.getSize();
@@ -104,14 +108,14 @@ class Desktop {
     return { image: jpeg, width: size.width, height: size.height, scale, display };
   }
 
-  async screenshotContent(display = 1, note) {
-    const shot = await this.screenshot({ display });
+  async screenshotContent(display = 1, note, size) {
+    const shot = await this.screenshot({ display, size });
     const front = await this.send('frontmost').catch(() => ({}));
     return {
       shot,
       content: [
         { type: 'image', data: shot.image.toString('base64'), mimeType: 'image/jpeg' },
-        { type: 'text', text: `${note ? note + ' ' : ''}Display ${display}: ${shot.width}×${shot.height}. Frontmost app: ${front.app || 'unknown'}. Use these image coordinates for click, drag and scroll.` },
+        { type: 'text', text: `${note ? note + ' ' : ''}Display ${display}: ${shot.width}×${shot.height}. Frontmost app: ${front.app || 'unknown'}. Use these image coordinates (with display ${display}) for click, drag and scroll.${this.displays().length > 1 ? ` This computer has ${this.displays().length} displays; pass display to see another.` : ''}` },
       ],
     };
   }
@@ -165,7 +169,7 @@ class Desktop {
       }
       case 'screenshot': {
         this.onPointer({ kind: 'look', display: this.displays()[display - 1] || this.displays()[0] });
-        const s = await this.screenshotContent(display);
+        const s = await this.screenshotContent(display, '', args.size);
         return { content: s.content, shot: s.shot };
       }
       case 'click': {
@@ -218,10 +222,17 @@ class Desktop {
         return after(`Opened ${args.name || args.target}.`);
       }
       case 'list_windows': {
+        // Each window with the display it's on and its bounds in that display's screenshot
+        // coordinates, so windows on a second monitor are directly clickable with display: N.
         const { windows } = await this.send('windows');
-        const f = this.frames.get(1) || { scale: Math.min(1, MAX_WIDTH / this.displays()[0].width) };
-        const rows = windows.map((w) => ({ app: w.app, title: w.title, x: Math.round(w.x * f.scale), y: Math.round(w.y * f.scale), width: Math.round(w.width * f.scale), height: Math.round(w.height * f.scale) }));
-        return { content: [{ type: 'text', text: JSON.stringify(rows, null, 2) }] };
+        const ds = this.displays();
+        const rows = windows.map((w) => {
+          const cx = w.x + w.width / 2, cy = w.y + w.height / 2;
+          const d = ds.find((x) => cx >= x.x && cx < x.x + x.width && cy >= x.y && cy < x.y + x.height) || ds[0];
+          const sc = (this.frames.get(d.index) || { scale: widthFor(d) / d.width }).scale;
+          return { app: w.app, title: w.title, display: d.index, x: Math.round((w.x - d.x) * sc), y: Math.round((w.y - d.y) * sc), width: Math.round(w.width * sc), height: Math.round(w.height * sc) };
+        });
+        return { content: [{ type: 'text', text: JSON.stringify(rows, null, 2) + `\n\nDisplays: ${ds.map((d) => `${d.index} = ${d.width}×${d.height}${d.index === 1 ? ' (main)' : ''}`).join(', ')}. Bounds are in each window's own display screenshot coordinates; pass that display to screenshot/click.` }] };
       }
       default:
         throw new Error(`Unknown desktop tool ${tool}`);

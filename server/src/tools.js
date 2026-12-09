@@ -21,8 +21,8 @@ const TOOLS = [
   {
     name: 'screenshot',
     scope: 'desktop',
-    description: 'Capture the screen. Coordinates in the returned image are the coordinates every other desktop tool expects.',
-    inputSchema: { type: 'object', properties: { ...computerArg, display: { type: 'integer', description: 'Display number, 1 = main display.' } } },
+    description: 'Capture a display (1024 px wide by default). Coordinates in the returned image, with the same display number, are what click/drag/scroll expect. For small text use zoom, or size "large" if your client does not shrink images.',
+    inputSchema: { type: 'object', properties: { ...computerArg, display: { type: 'integer', description: 'Display number, 1 = main display. list_windows says which display each window is on.' }, size: { type: 'string', enum: ['normal', 'large'], default: 'normal' } } },
   },
   {
     name: 'click',
@@ -88,7 +88,7 @@ const TOOLS = [
   {
     name: 'list_windows',
     scope: 'desktop',
-    description: 'List visible windows with their app, title and bounds (in screenshot coordinates of the main display).',
+    description: 'List visible windows with their app, title, display number, and bounds in that display\'s screenshot coordinates.',
     inputSchema: { type: 'object', properties: { ...computerArg } },
   },
 
