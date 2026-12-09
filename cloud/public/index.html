@@ -53,6 +53,9 @@
 
   /* nav */
   nav { position: fixed; inset: 0 0 auto; z-index: 30; }
+  nav::before { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(6,7,10,.92), rgba(6,7,10,.6) 70%, transparent); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); mask-image: linear-gradient(180deg, #000 65%, transparent); -webkit-mask-image: linear-gradient(180deg, #000 65%, transparent); opacity: 0; transition: opacity .3s; pointer-events: none; }
+  nav.scrolled::before { opacity: 1; }
+  nav .wrap { position: relative; }
   nav .wrap { height: 76px; display: flex; align-items: center; gap: 20px; }
   .brand { display: flex; align-items: center; gap: 11px; font-weight: 600; font-size: 18px; letter-spacing: -.02em; }
   .links { margin: 0 auto; display: flex; gap: 4px; padding: 5px; border-radius: 999px; background: rgba(14,16,21,.6); box-shadow: inset 0 0 0 1px var(--line); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); }
@@ -160,6 +163,67 @@
   .agents span { display: inline-flex; align-items: center; gap: 10px; padding: 10px 16px 10px 10px; border-radius: 14px; background: var(--panel); box-shadow: inset 0 0 0 1px var(--line); font-size: 15px; }
   .agents img { width: 28px; height: 28px; border-radius: 8px; }
   .agents span.more { padding-left: 16px; color: var(--mute); }
+  /* how visuals */
+  .how .card { padding: 28px; }
+  .hv { height: 64px; display: flex; align-items: center; gap: 8px; margin-bottom: 18px; }
+  .hv-where span { font: 500 12.5px var(--mono); padding: 8px 12px; border-radius: 10px; background: rgba(255,255,255,.04); box-shadow: inset 0 0 0 1px var(--line-2); color: var(--mute); }
+  .hv-where span:first-child { color: var(--acc-hi); box-shadow: inset 0 0 0 1px rgba(61,92,255,.5); background: rgba(61,92,255,.1); }
+  .hv-link .dot { width: 12px; height: 12px; border-radius: 50%; background: var(--acc); box-shadow: 0 0 14px var(--acc); }
+  .hv-link .line { flex: 1; max-width: 150px; height: 2px; background: repeating-linear-gradient(90deg, var(--acc-hi) 0 8px, transparent 8px 14px); background-size: 28px 2px; animation: flow 1.2s linear infinite; }
+  @keyframes flow { to { background-position: 28px 0; } }
+  .hv-link .mac { font: 500 12.5px var(--mono); padding: 8px 12px; border-radius: 10px; color: var(--text); background: #191c25; box-shadow: inset 0 0 0 1px var(--line-2), 0 0 0 3px rgba(61,92,255,.25); }
+  .mini.sm { width: 74px; height: 42px; background: var(--acc); box-shadow: 0 0 22px rgba(61,92,255,.55); }
+  .mini.sm::after { width: 32px; height: 32px; left: 37px; }
+
+  /* features bento */
+  .bento { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+  .tile { position: relative; overflow: hidden; border-radius: 24px; padding: 28px; background: radial-gradient(120% 80% at 50% 0%, rgba(61,92,255,.09), transparent 60%), linear-gradient(180deg,#12141b,#0b0d11); box-shadow: inset 0 0 0 1px var(--line), inset 0 1px 0 rgba(255,255,255,.06); display: flex; flex-direction: column; }
+  .tile h3 { margin: 0 0 6px; font-size: 21px; letter-spacing: -.02em; }
+  .tile p { margin: 0; color: var(--mute); font-size: 15.5px; max-width: 440px; }
+  .t-wide { grid-column: span 2; }
+  .t-full { grid-column: 1 / -1; flex-direction: row; align-items: center; gap: 32px; padding: 30px 0 30px 32px; }
+  .tl-head { flex: none; width: 300px; }
+  .viz { flex: 1; min-height: 150px; display: flex; align-items: center; justify-content: center; margin-bottom: 24px; }
+  .viz-app { min-height: 230px; }
+  .win { position: relative; width: min(100%, 520px); border-radius: 14px; background: #f6f7f9; box-shadow: 0 0 0 1px rgba(255,255,255,.1), 0 0 0 4px rgba(92,124,255,.55), 0 0 40px rgba(61,92,255,.35), 0 30px 60px -20px rgba(0,0,0,.8); overflow: hidden; color: #0b0d12; }
+  .win .bar { height: 34px; display: flex; align-items: center; gap: 6px; padding: 0 12px; background: #eceef2; border-bottom: 1px solid #dfe2e8; font: 500 12px var(--sans); color: #6b7180; }
+  .win .bar i { width: 10px; height: 10px; border-radius: 50%; background: #d4d7de; }
+  .win .bar span { margin-left: 10px; }
+  .win .rows { padding: 14px; display: grid; gap: 8px; }
+  .win .row { height: 30px; border-radius: 8px; background: #e7e9ee; }
+  .win .row.hl { display: flex; align-items: center; justify-content: space-between; padding: 0 12px; background: #3d5cff; color: #fff; font: 600 13px var(--sans); animation: pick 4s var(--ease) infinite; }
+  .win .row.hl em { font-style: normal; font-weight: 500; opacity: .85; }
+  @keyframes pick { 0%, 35% { background: #e7e9ee; color: transparent; } 45%, 100% { background: #3d5cff; color: #fff; } }
+  .ptr { position: absolute; left: 0; top: 0; display: flex; align-items: flex-start; gap: 2px; animation: ptr 4s var(--ease) infinite; filter: drop-shadow(0 4px 10px rgba(0,0,0,.35)); }
+  .ptr span { margin-top: 18px; display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px 4px 4px; border-radius: 999px; background: #3d5cff; color: #fff; font: 600 12px var(--sans); white-space: nowrap; }
+  .ptr img { width: 18px; height: 18px; border-radius: 5px; box-shadow: 0 0 0 1.5px #fff; }
+  @keyframes ptr { 0% { transform: translate(60%, 20px); } 30%, 40% { transform: translate(140px, 132px); } 42% { transform: translate(140px, 132px) scale(.9); } 46%, 85% { transform: translate(140px, 132px); } 100% { transform: translate(60%, 20px); } }
+  .viz-web { flex-direction: column; gap: 12px; }
+  .url { display: flex; align-items: center; gap: 8px; width: 100%; max-width: 260px; padding: 10px 14px; border-radius: 12px; background: #07080b; box-shadow: inset 0 0 0 1px var(--line-2); font: 400 13px var(--mono); color: var(--mute); }
+  .url svg { color: #6ee7a0; }
+  .who { display: flex; align-items: center; gap: 10px; font: 500 14px var(--sans); }
+  .who .av { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: linear-gradient(135deg,#8196ff,#3d5cff); font-weight: 700; font-size: 13px; }
+  .viz-bg { position: relative; }
+  .viz-bg .cur { position: absolute; padding: 5px 11px; border-radius: 999px; font: 600 12.5px var(--sans); }
+  .viz-bg .cur::before { content: ""; position: absolute; left: -10px; top: -12px; width: 14px; height: 16px; background: inherit; clip-path: polygon(0 0, 100% 62%, 45% 62%, 30% 100%); }
+  .viz-bg .you { background: #f4f6fb; color: #0b0d12; animation: you 5s ease-in-out infinite; }
+  .viz-bg .bot { background: #3d5cff; color: #fff; animation: bot 5s ease-in-out infinite; }
+  @keyframes you { 0%, 100% { transform: translate(-70px, -30px); } 50% { transform: translate(-20px, 10px); } }
+  @keyframes bot { 0%, 100% { transform: translate(40px, 34px); } 50% { transform: translate(70px, -26px); } }
+  .scopes span { display: inline-flex; align-items: center; gap: 7px; }
+  .tile .scopes { justify-content: center; max-width: 300px; }
+  .scopes img { width: 16px; height: 16px; border-radius: 4px; }
+  .scopes span.x img { filter: grayscale(1); opacity: .5; }
+  .tl { flex: 1; min-width: 0; overflow: hidden; mask-image: linear-gradient(90deg, transparent, #000 10%, #000 90%, transparent); -webkit-mask-image: linear-gradient(90deg, transparent, #000 10%, #000 90%, transparent); }
+  .tl-track { display: flex; gap: 8px; width: max-content; animation: slide 50s linear infinite; }
+  .tl-track span { font: 400 13.5px var(--mono); padding: 9px 13px; border-radius: 10px; background: rgba(255,255,255,.03); box-shadow: inset 0 0 0 1px var(--line); color: var(--mute); white-space: nowrap; }
+  .tl-track span:nth-child(3n) { color: var(--acc-hi); }
+  @media (max-width: 900px) {
+    .bento { grid-template-columns: 1fr; }
+    .t-wide, .t-full { grid-column: auto; }
+    .t-full { flex-direction: column; align-items: flex-start; padding: 28px; }
+    .tl-head { width: auto; } .tl { width: 100%; }
+  }
   .tools { display: flex; flex-wrap: wrap; gap: 8px; }
   .tools span { font: 400 14px var(--mono); padding: 9px 13px; border-radius: 10px; background: var(--panel); box-shadow: inset 0 0 0 1px var(--line); color: var(--mute); }
   .tools span.b { color: var(--acc-hi); }
@@ -201,7 +265,7 @@
   <a class="brand" href="/" aria-label="openuse home">
     <svg width="36" height="21" viewBox="0 0 36 21" aria-hidden="true"><rect width="36" height="21" rx="10.5" fill="#3d5cff"/><circle cx="25.5" cy="10.5" r="7" fill="#fff"/></svg>openuse
   </a>
-  <div class="links"><a href="#demo">Demo</a><a href="#how">How it works</a><a href="#connect">Connect</a><a href="#safety">Safety</a><a href="#tools">Tools</a><a href="/github?src=nav" class="gh-l">GitHub</a></div>
+  <div class="links"><a href="#demo">Demo</a><a href="#how">How it works</a><a href="#connect">Connect</a><a href="#features">Features</a><a href="/github?src=nav" class="gh-l">GitHub</a></div>
   <a class="pill pill-w" href="/download?src=nav">Download</a>
 </div></nav>
 
@@ -231,12 +295,47 @@
 <section id="how"><div class="wrap">
   <div class="head reveal"><span class="label">How it works</span><h2>Your agent runs somewhere else. Your Mac does the work.</h2></div>
   <div class="how">
-    <div class="card reveal"><div class="n">01</div><h3>Your agent lives anywhere</h3><p>In the cloud, on a server, in a chat on your phone. It does not need to run on your Mac.</p></div>
-    <div class="card reveal"><div class="n">02</div><h3>It uses your Mac like you would</h3><p>It opens apps, clicks, types and browses on your real Mac, with your logins, in the background.</p></div>
-    <div class="card reveal"><div class="n">03</div><h3>Only while Use is on</h3><p>Flip the switch off and every agent loses access at once.</p></div>
+    <div class="card reveal"><div class="n">01</div><div class="hv hv-where" aria-hidden="true"><span>Cloud</span><span>Server</span><span>Phone</span></div><h3>Your agent lives anywhere</h3><p>In the cloud, on a server, in a chat on your phone. It does not need to run on your Mac.</p></div>
+    <div class="card reveal"><div class="n">02</div><div class="hv hv-link" aria-hidden="true"><span class="dot"></span><span class="line"></span><span class="mac">Your Mac</span></div><h3>It uses your Mac like you would</h3><p>It opens apps, clicks, types and browses on your real Mac, with your logins, in the background.</p></div>
+    <div class="card reveal"><div class="n">03</div><div class="hv" aria-hidden="true"><span class="mini sm"></span></div><h3>Only while Use is on</h3><p>Flip the switch off and every agent loses access at once.</p></div>
   </div>
   <div class="agents reveal" aria-label="Works with">
     <span><img src="/media/agents/grokbot.png" alt="">Grok Bot</span><span><img src="/media/agents/claude.png" alt="">Claude</span><span><img src="/media/agents/codex.svg" alt="">Codex</span><span><img src="/media/agents/cursor.png" alt="">Cursor</span><span><img src="/media/agents/devin.png" alt="">Devin</span><span><img src="/media/agents/manus.png" alt="">Manus</span><span class="more">Any MCP agent</span>
+  </div>
+</div></section>
+
+<section id="features"><div class="wrap">
+  <div class="head reveal"><span class="label">What it can do</span><h2>A real Mac. Not a sandbox.</h2></div>
+  <div class="bento">
+    <div class="tile t-wide reveal">
+      <div class="viz viz-app" aria-hidden="true">
+        <div class="win"><div class="bar"><i></i><i></i><i></i><span>Bellwether · Reservations</span></div>
+          <div class="rows"><div class="row"></div><div class="row"></div><div class="row hl"><b>Fri 7:30 pm</b><em>2 guests</em></div><div class="row"></div></div>
+          <div class="ptr"><svg width="22" height="26" viewBox="0 0 22 26"><path d="M2 2l16 11-7 1.6L7.6 22z" fill="#fff" stroke="#0b0d12" stroke-width="1.6" stroke-linejoin="round"/></svg><span><img src="/media/agents/grokbot.png" alt="">Grok Bot</span></div>
+        </div>
+      </div>
+      <h3>Any app on your Mac</h3><p>Booking sites, Messages, Figma, spreadsheets. If you can click it, your agent can.</p>
+    </div>
+    <div class="tile reveal">
+      <div class="viz viz-web" aria-hidden="true"><div class="url"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>mail.google.com</div><div class="who"><span class="av"><svg width="14" height="14" viewBox="0 0 24 24" fill="#fff"><circle cx="12" cy="8" r="4.2"/><path d="M3.5 21a8.5 8.5 0 0 1 17 0z"/></svg></span>Signed in as you</div></div>
+      <h3>Your browser, signed in</h3><p>No passwords to hand over. It uses the sessions you already have.</p>
+    </div>
+    <div class="tile reveal">
+      <div class="viz viz-bg" aria-hidden="true"><div class="cur you">You</div><div class="cur bot">Grok Bot</div></div>
+      <h3>Works in the background</h3><p>Two cursors, no fighting. Your mouse and focus stay yours.</p>
+    </div>
+    <div class="tile reveal">
+      <div class="viz" aria-hidden="true"><div class="keys"><kbd>⌘</kbd><kbd>⇧</kbd><kbd>esc</kbd></div></div>
+      <h3>One key stops it</h3><p>From any app, mid-action. Flip Use off and every agent is out.</p>
+    </div>
+    <div class="tile reveal">
+      <div class="viz" aria-hidden="true"><div class="scopes"><span><img src="/media/agents/grokbot.png" alt="">Grok Bot</span><span><img src="/media/agents/claude.png" alt="">Claude</span><span class="x"><img src="/media/agents/cursor.png" alt="">revoked</span></div></div>
+      <h3>A key for each agent</h3><p>One-time connect links. Revoke any agent in a click.</p>
+    </div>
+    <div class="tile t-full reveal">
+      <div class="tl-head"><h3>78 tools. One endpoint.</h3><p>Desktop, pixels and browser, over standard MCP.</p></div>
+      <div class="tl" aria-hidden="true"><div class="tl-track"><span>desktop_snapshot</span><span>desktop_find</span><span>desktop_click</span><span>desktop_type</span><span>desktop_set_value</span><span>desktop_toggle</span><span>desktop_wait</span><span>desktop_screenshot</span><span>desktop_list_windows</span><span>batch</span><span>screenshot</span><span>zoom</span><span>click</span><span>type_text</span><span>press_keys</span><span>scroll</span><span>drag</span><span>open_app</span><span>browser_open</span><span>browser_snapshot</span><span>browser_click</span><span>browser_type</span><span>browser_screenshot</span><span>browser_tabs</span><span>list_computers</span><span>desktop_snapshot</span><span>desktop_find</span><span>desktop_click</span><span>desktop_type</span><span>desktop_set_value</span><span>desktop_toggle</span><span>desktop_wait</span><span>desktop_screenshot</span><span>desktop_list_windows</span><span>batch</span><span>screenshot</span><span>zoom</span><span>click</span><span>type_text</span><span>press_keys</span><span>scroll</span><span>drag</span><span>open_app</span><span>browser_open</span><span>browser_snapshot</span><span>browser_click</span><span>browser_type</span><span>browser_screenshot</span><span>browser_tabs</span><span>list_computers</span></div></div>
+    </div>
   </div>
 </div></section>
 
@@ -253,24 +352,6 @@
       <div class="step"><span class="n">2</span><div><b>Click Connect agent. It copies a one-time prompt</b></div></div>
       <div class="step"><span class="n">3</span><div><b id="t-title">Add it to Claude Code</b><pre id="code"></pre></div></div>
     </div></div>
-  </div>
-</div></section>
-
-<section id="safety"><div class="wrap">
-  <div class="head reveal"><span class="label">Safety</span><h2>Yours first. Theirs only when you say.</h2></div>
-  <div class="grid3">
-    <div class="card reveal"><div class="art"><div class="keys"><kbd>⌘</kbd><kbd>⇧</kbd><kbd>esc</kbd></div></div><h3>One key stops it</h3><p>From any app, mid-action.</p></div>
-    <div class="card reveal"><div class="art"><div class="mini"></div></div><h3>Works in the background</h3><p>Your cursor and focus stay yours.</p></div>
-    <div class="card reveal"><div class="art"><div class="scopes"><span>desktop</span><span>browser</span><span class="x">revoked</span></div></div><h3>A key for each agent</h3><p>One-time links. Revoke in a click.</p></div>
-  </div>
-</div></section>
-
-<section id="tools"><div class="wrap">
-  <div class="head reveal"><span class="label">78 tools</span><h2>Desktop apps, pixels and the browser. One endpoint.</h2></div>
-  <div class="tools reveal">
-    <span>desktop_snapshot</span><span>desktop_find</span><span>desktop_click</span><span>desktop_type</span><span>desktop_set_value</span><span>desktop_toggle</span><span>desktop_wait</span><span>desktop_screenshot</span><span>desktop_list_windows</span><span>batch</span>
-    <span>screenshot</span><span>zoom</span><span>click</span><span>type_text</span><span>press_keys</span><span>scroll</span><span>drag</span><span>open_app</span>
-    <span class="b">browser_open</span><span class="b">browser_snapshot</span><span class="b">browser_click</span><span class="b">browser_type</span><span class="b">browser_screenshot</span><span class="b">browser_tabs</span><span>list_computers</span><span>+ 50 more</span>
   </div>
 </div></section>
 
@@ -311,7 +392,7 @@
   let ri = still ? R.length - 1 : 0;
   rot.innerHTML = R.map(([f, n], i) => `<span class="${f ? '' : 'any'} ${i === ri ? 'on' : ''}">${f ? `<img src="/media/agents/${f}" alt="" class="ai">` : ''}${n}</span>`).join('');
   const items = [...rot.children];
-  const fit = () => { rot.style.width = items[ri].scrollWidth + 'px'; };
+  const fit = () => { rot.style.width = Math.ceil(items[ri].getBoundingClientRect().width) + 4 + 'px'; };
   fit(); addEventListener('resize', () => { rot.style.transition = 'none'; fit(); void rot.offsetWidth; rot.style.transition = ''; });
   if (document.fonts) document.fonts.ready.then(fit);
   const step = () => {
@@ -321,6 +402,8 @@
     else setTimeout(() => anyw.classList.add('in'), 750);
   };
   if (still) anyw.classList.add('in'); else setTimeout(step, 1400);
+
+  const nav = document.querySelector('nav'); const onScroll = () => nav.classList.toggle('scrolled', scrollY > 40); addEventListener('scroll', onScroll, { passive: true }); onScroll();
 
   const vid = document.getElementById('vid');
   document.getElementById('replay').addEventListener('click', () => { vid.currentTime = 0; vid.play(); });
