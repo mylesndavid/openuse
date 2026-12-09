@@ -53,7 +53,6 @@ saveConfig();
 
 // ---------------- State ----------------
 let win = null;
-let overlay = null;
 let tray = null;
 let relay = null;
 let relayError = null;
@@ -65,7 +64,7 @@ let permissions = { accessibility: false, screenRecording: false, automation: fa
 
 const desktop = new Desktop({ helperPath: HELPER, onPointer: (p) => showOverlayPointer(p) });
 desktop.ownCursor = config.ownCursor !== false;
-const browser = new Browser({ profileDir: path.join(app.getPath('userData'), 'browser-profile') });
+const browser = new Browser({ profileDir: path.join(app.getPath('userData'), 'browser-profile'), onPointer: (p) => showOverlayPointer(p) });
 
 const link = new Link({
   getDevice: () => ({
@@ -157,6 +156,8 @@ async function runCall(msg) {
   const entry = { id: msg.id, at: Date.now(), tool: msg.tool, agent: msg.agent?.name || 'Agent', status: 'running', args: msg.args };
   localLog.push(entry);
   if (localLog.length > 200) localLog.shift();
+  inFlight++;
+  clearTimeout(calmTimer);
   showOverlay(entry.agent, describe(msg.tool, msg.args));
   pushToRenderer('activity:local', entry);
   try {
@@ -177,6 +178,10 @@ async function runCall(msg) {
     throw err;
   } finally {
     entry.ms = Date.now() - entry.at;
+    inFlight = Math.max(0, inFlight - 1);
+    if (!inFlight) { clearTimeout(calmTimer); calmTimer = setTimeout(() => session && !inFlight && sendOverlay({ type: 'calm' }), CALM_AFTER_MS); }
+    clearTimeout(overlayIdle);
+    overlayIdle = setTimeout(() => !inFlight && hideOverlay(), SESSION_IDLE_MS);
     pushToRenderer('activity:local', entry);
     pushState();
   }
@@ -223,7 +228,9 @@ function setEnabled(on, { minutes = null, reason = null } = {}) {
 // One transparent window per display. The ring shows only on the display the agent
 // is working on, and stays up for the whole session: it fades out after the agent
 // has been quiet for SESSION_IDLE_MS, or right away when Use turns off.
-const SESSION_IDLE_MS = 25_000;
+const SESSION_IDLE_MS = 12_000; // pill fades away after this much quiet
+const CALM_AFTER_MS = 1_500; // ring goes calm this long after the last action
+let inFlight = 0, calmTimer = null;
 const overlays = new Map(); // display id -> BrowserWindow
 let overlayIdle = null;
 let activeDisplayId = null;
@@ -287,7 +294,7 @@ function showOverlay(agent, label, keepTimer = false) {
   sendTo(w, { type: 'active', agent, label, shortcut: '⌘⇧esc' });
   if (keepTimer && overlayIdle) return;
   clearTimeout(overlayIdle);
-  overlayIdle = setTimeout(() => hideOverlay(), SESSION_IDLE_MS);
+  overlayIdle = setTimeout(() => !inFlight && hideOverlay(), SESSION_IDLE_MS);
 }
 function showOverlayPointer(p) {
   if (p.kind === 'look' && p.display) {
@@ -401,11 +408,6 @@ function createWindow() {
 function pushToRenderer(channel, payload) {
   try {
     if (win && !win.isDestroyed() && !win.webContents.isCrashed()) win.webContents.send(channel, payload);
-  } catch {}
-}
-function sendOverlay(msg) {
-  try {
-    if (overlay && !overlay.isDestroyed() && !overlay.webContents.isCrashed()) overlay.webContents.send('overlay', msg);
   } catch {}
 }
 
@@ -736,6 +738,19 @@ app.whenReady().then(async () => {
     setTimeout(async () => {
       if (process.env.OPEN_USE_EVAL) fs.writeFileSync(path.join(dir, 'eval.json'), JSON.stringify(await win.webContents.executeJavaScript(process.env.OPEN_USE_EVAL)));
       for (const view of (list || 'computer').split(',')) {
+        if (view === 'overlay' || view === 'calm') {
+          config.overlay = true;
+          showOverlay('Claude Code', 'Clicking');
+          const b = screen.getPrimaryDisplay().bounds;
+          showOverlayPointer({ kind: 'click', x: b.x + 700, y: b.y + 400 });
+          if (view === 'calm') { await new Promise((r) => setTimeout(r, 600)); sendOverlay({ type: 'calm' }); }
+          await new Promise((r) => setTimeout(r, 1200));
+          fs.writeFileSync(path.join(dir, view + '.txt'), String(await activeOverlay().webContents.executeJavaScript('document.body.className + " | " + document.getElementById("what").textContent')));
+          const img = await activeOverlay().webContents.capturePage({ x: 0, y: 0, width: 1100, height: 520 });
+          fs.writeFileSync(path.join(dir, view + '.png'), img.toPNG());
+          hideOverlay(true);
+          continue;
+        }
         if (view === 'drag') {
           await showDragHelper('appManagement');
           await new Promise((r) => setTimeout(r, 1500));

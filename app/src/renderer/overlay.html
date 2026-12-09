@@ -20,6 +20,19 @@
   .glow { position: fixed; inset: 0; pointer-events: none; opacity: 0; transition: opacity .45s ease;
     box-shadow: inset 0 0 70px 8px rgba(61, 92, 255, .35); border-radius: 12px; }
   body.on .edge, body.on .glow { opacity: 1; }
+  /* calm: the agent is between steps. Ring off, pill stays small and dim. */
+  body.calm .pill { transform: translate(-50%, 0) scale(.94); opacity: .72; }
+  body.calm .orb::after { animation: none; opacity: 0; }
+  body.calm .kbd { display: none; }
+  body.calm .ghost { opacity: .35; }
+  .edge, .glow { transition: opacity .25s ease; }
+  .agent-ico { display: none; flex: none; }
+  .agent-ico.show { display: block; }
+  .agent-ico .aico { box-shadow: 0 0 0 1px rgba(255,255,255,.18), 0 0 14px rgba(61,92,255,.6); }
+  body.on .agent-ico .aico { animation: pulse 1.6s ease-in-out infinite; }
+  @keyframes pulse { 50% { box-shadow: 0 0 0 1px rgba(255,255,255,.25), 0 0 22px rgba(129,150,255,.95); } }
+  .ghost .tag { display: flex; align-items: center; gap: 5px; }
+  .ghost .tag .aico { box-shadow: none; }
   @keyframes spin { to { --a: 360deg; } }
 
   .pill {
@@ -31,6 +44,7 @@
     backdrop-filter: blur(20px) saturate(1.6); color: #f2f4f8; white-space: nowrap;
   }
   body.on .pill { transform: translate(-50%, 0) scale(1); opacity: 1; }
+  .aico { display: block; overflow: hidden; } .aico img { width: 100%; height: 100%; object-fit: contain; display: block; }
   .orb { width: 22px; height: 22px; border-radius: 50%; position: relative; flex: none;
     background: radial-gradient(circle at 35% 30%, #fff, #8196ff 40%, #3d5cff 75%, #1b2a8f);
     box-shadow: 0 0 14px rgba(61,92,255,.9); }
@@ -57,11 +71,13 @@
 <body>
   <div class="glow"></div>
   <div class="edge"></div>
-  <div class="pill"><div class="orb"></div><span class="who" id="who">Agent</span><span class="what" id="what">is using this Mac</span><span class="kbd" id="kbd">⌘⇧esc to stop</span></div>
+  <div class="pill"><span class="agent-ico" id="aico"></span><div class="orb" id="orb"></div><span class="who" id="who">Agent</span><span class="what" id="what">is using this Mac</span><span class="kbd" id="kbd">⌘⇧esc to stop</span></div>
   <div class="ghost" id="ghost">
     <svg width="22" height="22" viewBox="0 0 24 24"><path d="M4 2.5l15 9.2-6.6 1.4L9 19.7z" fill="#fff" stroke="#1a1f2b" stroke-width="1.4" stroke-linejoin="round"/></svg>
     <span class="tag" id="tag">Agent</span>
   </div>
+<script src="brandmarks.js"></script>
+<script src="agents.js"></script>
 <script>
   const body = document.body, ghost = document.getElementById('ghost');
   let agentName = 'Agent', ghostTimer;
@@ -82,12 +98,22 @@
     if (m.type === 'active') {
       agentName = m.agent || 'Agent';
       document.getElementById('who').textContent = agentName;
-      document.getElementById('tag').textContent = agentName;
+      const a = window.OU.agentFor(agentName);
+      const ai = document.getElementById('aico');
+      ai.innerHTML = a ? window.OU.aico(a, 22) : '';
+      ai.classList.toggle('show', !!a);
+      document.getElementById('orb').style.display = a ? 'none' : '';
+      document.getElementById('tag').innerHTML = (a ? window.OU.aico(a, 14) : '') + '<span></span>';
+      document.getElementById('tag').lastChild.textContent = agentName;
+      body.classList.remove('calm');
       document.getElementById('what').textContent = m.label || 'is using this Mac';
       document.getElementById('kbd').textContent = (m.shortcut || '⌘⇧esc') + ' to stop';
       body.classList.add('on');
+    } else if (m.type === 'calm') {
+      body.classList.remove('on'); body.classList.add('calm');
+      document.getElementById('what').textContent = 'between steps';
     } else if (m.type === 'idle') {
-      body.classList.remove('on'); ghost.classList.remove('show');
+      body.classList.remove('on', 'calm'); ghost.classList.remove('show');
     } else if (m.type === 'pointer') {
       if (m.x === undefined) return;
       if (m.kind === 'drag') { placeGhost(m.x, m.y); ripple(m.x, m.y); setTimeout(() => { placeGhost(m.toX, m.toY); ripple(m.toX, m.toY); }, 260); return; }

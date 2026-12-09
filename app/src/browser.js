@@ -50,6 +50,7 @@ const SNAPSHOT_SCRIPT = () => {
 
 class Browser {
   constructor({ profileDir, onActivity }) {
+    this.onPointer = arguments[0].onPointer || (() => {});
     this.profileDir = profileDir;
     this.onActivity = onActivity || (() => {});
     this.context = null;
@@ -155,7 +156,9 @@ class Browser {
         return text(await this.snapshotText());
       case 'browser_click': {
         const page = await this._page();
-        await (await this._find(page, args)).click({ timeout: 6000 });
+        const target = await this._find(page, args);
+        await this._showCursor(page, target, 'click');
+        await target.click({ timeout: 6000 });
         await page.waitForLoadState('domcontentloaded', { timeout: 5000 }).catch(() => {});
         await sleep(400);
         return { ...text(`Clicked. Now on: ${page.url()}\n\n${await this.snapshotText()}`), shot: await this._shot() };
@@ -164,6 +167,7 @@ class Browser {
         const page = await this._page();
         if (args.text === undefined || args.text === null) throw new Error('browser_type needs text.');
         const loc = await this._find(page, { ...args, text: args.ref !== undefined || args.selector ? undefined : args.target_text });
+        await this._showCursor(page, loc, 'click');
         await loc.fill(String(args.text), { timeout: 6000 });
         if (args.submit) {
           await loc.press('Enter');
@@ -216,6 +220,18 @@ class Browser {
       default:
         throw new Error(`Unknown browser tool ${tool}`);
     }
+  }
+
+  // Draw the agent's cursor over the element on screen, so browser clicks are visible too.
+  async _showCursor(page, loc, kind) {
+    try {
+      await loc.scrollIntoViewIfNeeded({ timeout: 1500 }).catch(() => {});
+      const box = await loc.boundingBox();
+      if (!box) return;
+      const w = await page.evaluate(() => ({ x: window.screenX, y: window.screenY, top: window.outerHeight - window.innerHeight, side: (window.outerWidth - window.innerWidth) / 2 }));
+      this.onPointer({ kind, x: w.x + w.side + box.x + box.width / 2, y: w.y + w.top + box.y + box.height / 2 });
+      await sleep(380); // let the drawn cursor arrive before the click
+    } catch {}
   }
 
   // Screen bounds of the agent's Chrome window (for the overlay).
