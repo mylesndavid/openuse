@@ -82,7 +82,7 @@ const TOOLS = [
   {
     name: 'open_app',
     scope: 'desktop',
-    description: 'Open or focus a Mac app by name (e.g. "Safari", "Notes") or open a file/URL with its default app.',
+    description: 'Open or focus an app by name (e.g. "Firefox", "Text Editor", "Safari") or open a file/URL with its default app.',
     inputSchema: { type: 'object', properties: { ...computerArg, name: { type: 'string', description: 'App name' }, target: { type: 'string', description: 'File path or URL to open instead.' } } },
   },
   {
