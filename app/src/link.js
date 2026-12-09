@@ -62,6 +62,7 @@ class Link extends EventEmitter {
         return;
       }
       if (msg.type === 'set-enabled') return this.emit('remote-disable', msg);
+      if (msg.type === 'wants-use') return this.emit('wants-use', msg);
       if (msg.type === 'call') {
         let reply;
         try {

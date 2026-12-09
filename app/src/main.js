@@ -85,6 +85,19 @@ const link = new Link({
 });
 link.on('status', () => pushState());
 link.on('remote-disable', () => setEnabled(false, { reason: 'Turned off from another computer' }));
+// An agent tried to work while Use is off: ask the owner, once a minute per agent at most.
+let waitingAgent = null; const askedAt = new Map();
+link.on('wants-use', ({ agent }) => {
+  if (config.enabled) return;
+  const name = String(agent || 'An agent').slice(0, 40);
+  waitingAgent = { name, at: Date.now() }; pushState();
+  if (Date.now() - (askedAt.get(name) || 0) < 60_000 || !Notification.isSupported()) return;
+  askedAt.set(name, Date.now());
+  const n = new Notification({ title: `${name} wants to use this Mac`, body: 'Use is off, so it’s waiting. Turn it on to let it work.', actions: [{ type: 'button', text: 'Turn on' }], closeButtonText: 'Not now' });
+  n.on('action', () => setEnabled(true));
+  n.on('click', () => openWindow());
+  n.show();
+});
 
 function serverTarget() {
   if (config.server.mode === 'cloud') return { url: CLOUD_URL, key: config.cloud.ownerKey };
@@ -296,6 +309,7 @@ function setEnabled(on, { minutes = null, reason = null } = {}) {
   if (config.enabledUntil) offTimer = setTimeout(() => setEnabled(false, { reason: 'Timer ended' }), minutes * 60_000);
   saveConfig();
   link.pushState();
+  if (on) waitingAgent = null;
   if (!on) {
     hideOverlay(true);
     if (reason) notify('Use is off', reason);
@@ -425,14 +439,14 @@ async function settingsWindowBounds() {
 async function showDragHelper(which) {
   closeDragHelper();
   dragFor = which;
-  const W = 310, H = which === 'appManagement' ? 112 : 96;
+  const W = 340, H = which === 'appManagement' ? 132 : 116;
   const sw = await settingsWindowBounds();
   const area = screen.getDisplayNearestPoint(sw ? { x: sw.x, y: sw.y } : screen.getCursorScreenPoint()).workArea;
-  let x, y;
+  let x, y, dir = 'left';
   if (sw) {
     x = sw.x + sw.width + 14;
-    if (x + W > area.x + area.width) x = sw.x - W - 14;
-    if (x < area.x) x = sw.x + sw.width - W - 20;
+    if (x + W > area.x + area.width) { x = sw.x - W - 14; dir = 'right'; }
+    if (x < area.x) { x = sw.x + sw.width - W - 20; dir = 'left'; }
     y = Math.min(sw.y + sw.height - H - 30, area.y + area.height - H - 10);
   } else {
     x = area.x + area.width - W - 24; y = area.y + area.height - H - 24;
@@ -444,7 +458,7 @@ async function showDragHelper(which) {
   });
   dragWin.setAlwaysOnTop(true, 'floating');
   dragWin.setVisibleOnAllWorkspaces(true);
-  dragWin.loadFile(path.join(__dirname, 'renderer', 'drag.html'), { query: { which } });
+  dragWin.loadFile(path.join(__dirname, 'renderer', 'drag.html'), { query: { which, dir } });
   dragWin.once('ready-to-show', () => dragWin && dragWin.showInactive());
   dragWin.on('closed', () => { dragWin = null; });
   clearTimeout(dragTimer);
@@ -581,6 +595,7 @@ async function snapshotState() {
     lastShot,
     shortcut: '⌘⇧esc',
     onboarded: !!config.onboarded,
+    waitingAgent: waitingAgent && Date.now() - waitingAgent.at < 10 * 60_000 ? waitingAgent : null,
     ownCursor: config.ownCursor !== false,
     version: app.getVersion(),
     update: { status: update.status, version: update.version, progress: update.progress, error: update.error },

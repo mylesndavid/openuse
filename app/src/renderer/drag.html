@@ -14,8 +14,19 @@
   .icon:hover { transform: scale(1.08); animation: none; }
   .icon:active { cursor: grabbing; }
   @keyframes nudge { 0%, 70%, 100% { transform: none; } 80% { transform: translateX(-6px) rotate(-4deg); } 90% { transform: translateX(3px); } }
-  .t { font-size: 13px; font-weight: 600; letter-spacing: -.01em; }
-  .d { font-size: 11.5px; color: rgba(235,240,248,.6); margin-top: 3px; line-height: 1.35; }
+  .stage { position: relative; width: 64px; height: 64px; flex: none; }
+  .stage .icon { position: absolute; inset: 4px; }
+  .ghost { position: absolute; inset: 4px; width: 56px; height: 56px; border-radius: 14px; opacity: 0; pointer-events: none; animation: ghost 2.2s cubic-bezier(.45,0,.2,1) .6s infinite; }
+  body.right .ghost { animation-name: ghostR; }
+  @keyframes ghost { 0% { opacity: 0; transform: none; } 15% { opacity: .55; transform: scale(1.04); } 70% { opacity: .35; transform: translateX(-150px) scale(.8); } 100% { opacity: 0; transform: translateX(-190px) scale(.75); } }
+  @keyframes ghostR { 0% { opacity: 0; transform: none; } 15% { opacity: .55; transform: scale(1.04); } 70% { opacity: .35; transform: translateX(150px) scale(.8); } 100% { opacity: 0; transform: translateX(190px) scale(.75); } }
+  .arrow { display: inline-block; color: #8fa2ff; font-weight: 700; animation: arr 1.1s ease-in-out infinite; }
+  body.right .arrow { animation-name: arrR; }
+  @keyframes arr { 50% { transform: translateX(-5px); } }
+  @keyframes arrR { 50% { transform: translateX(5px); } }
+  .step { display: inline-block; font: 600 10px Geist, sans-serif; letter-spacing: .06em; text-transform: uppercase; color: #8fa2ff; margin-bottom: 4px; }
+  .t { font-size: 15px; font-weight: 600; letter-spacing: -.01em; }
+  .d { font-size: 12px; color: rgba(235,240,248,.6); margin-top: 3px; line-height: 1.35; }
   .grow { flex: 1; min-width: 0; }
   .x { -webkit-app-region: no-drag; position: absolute; top: 8px; right: 9px; width: 18px; height: 18px; border: 0; border-radius: 50%; background: rgba(255,255,255,.07); color: rgba(255,255,255,.6); font-size: 11px; line-height: 18px; cursor: pointer; padding: 0; }
   .x:hover { background: rgba(255,255,255,.15); color: #fff; }
@@ -24,10 +35,11 @@
 </head>
 <body>
   <div class="card">
-    <img class="icon" id="icon" src="../assets/icon.png" draggable="true" alt="Open Use" />
+    <div class="stage"><img class="ghost" src="../assets/icon.png" alt="" /><img class="icon" id="icon" src="../assets/icon.png" draggable="true" alt="Open Use" /></div>
     <div class="grow">
+      <div class="step" id="step">Drag this icon</div>
       <div class="t" id="t">Drag me into the list</div>
-      <div class="d" id="d">Or flip the switch next to Open Use if it’s already there.</div>
+      <div class="d" id="d">Already listed? Turn its switch on.</div>
       <button class="done" id="done">I turned it on</button>
     </div>
     <button class="x" id="x" title="Close">✕</button>

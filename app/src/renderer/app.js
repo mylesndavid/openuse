@@ -230,6 +230,7 @@ function computerView() {
   return `${topbar(`<span>Computers</span>${icon('chevronRight', 12)}<b>${esc(c.name)}</b>`)}
   <div class="page" data-key="computer-${esc(c.id)}">
     ${self ? permBanner() : ''}
+    ${self && !S.enabled && S.waitingAgent ? `<div class="banner" style="margin-bottom:16px"><span class="ic">${aico(agentFor(S.waitingAgent.name), 20) || icon('bolt')}</span><div class="grow"><b>${esc(S.waitingAgent.name)} is waiting to use this Mac.</b> Use is off, so it can’t do anything yet.</div><button class="btn primary sm" data-act="master">Turn on</button></div>` : ''}
     <div class="hero ${c.use_on ? 'is-live' : ''}">
       <div class="beam"></div><div class="floor"></div>
       <div class="hero-meta">
@@ -474,7 +475,7 @@ function permStep() {
   const rows = PERMS.map(([which, key, ic, t, d, required], i) => {
     const ok = S.permissions[key];
     const wait = !ok && ui.waiting[which];
-    const waitText = which === 'automation' ? 'Click OK on the macOS prompt, or turn on System Events under Open Use.' : which === 'appManagement' ? 'Drag Open Use into the list (or flip its switch), then tell us here.' : 'In System Settings, turn on <b>Open Use</b>. This updates by itself.';
+    const waitText = which === 'automation' ? 'Click OK on the macOS prompt, or turn on System Events under Open Use.' : which === 'appManagement' ? 'Drag Open Use into the list (or flip its switch), then tell us here.' : 'Drag the <b>Open Use icon</b> from the glowing tile next to System Settings into the list, then make sure its switch is on. This updates by itself.';
     return `<div class="perm ${ok ? 'ok' : wait ? 'wait' : ''}" data-key="perm-${which}">
       <div class="perm-n">${ok ? `<span class="perm-check">${icon('check', 18)}</span>` : i + 1}</div>
       <div class="grow">
@@ -487,7 +488,7 @@ function permStep() {
   }).join('');
   return `<div class="ob-step" data-key="ob-1">
     <h1>Let Open Use control this Mac</h1>
-    <p class="lede">Click Allow on each. When System Settings opens, drag the Open Use tile that appears next to it into the list, or flip its switch.</p>
+    <p class="lede">Click Allow on each. System Settings opens with a glowing Open Use tile beside it: <b>drag the icon from that tile into the list</b>, then turn its switch on.</p>
     <div class="perms">${rows}</div>
     <div class="ob-hint">${done === PERMS.length ? `<span class="ok">${icon('check', 14)} All set</span>` : `<span class="mock-row">${mark(18)}<span>Open Use</span><span class="mini-sw on"></span></span><span>This is what you’re looking for in System Settings.</span>`}</div>
     <div class="ob-foot">
@@ -522,7 +523,7 @@ function onboarding() {
       ${agentWall(14, 'connect')}
       <div class="ob-foot">
         <button class="btn ghost" data-act="ob-back">Back</button>
-        <button class="btn ${keys.length ? 'primary lg' : 'ghost'}" data-act="ob-finish">${keys.length ? `Open Open Use ${icon('chevronRight', 14)}` : 'Skip for now'}</button>
+        <button class="btn ${keys.length ? 'primary lg' : 'ghost'}" data-act="ob-finish">${keys.length ? `Turn on and finish ${icon('chevronRight', 14)}` : 'Skip for now'}</button>
       </div>
     </div>`;
   }
@@ -719,7 +720,7 @@ root.addEventListener('click', async (e) => {
       case 'copy-invite': return copy(invitePrompt(ui.invite), 'Prompt copied');
       case 'ob-next': ui.ob = Math.min(2, ui.ob + 1); if (ui.obOpen && ui.ob === 2) { ui.obOpen = false; } render.force = true; return render();
       case 'ob-back': ui.ob = Math.max(0, ui.ob - 1); render.force = true; return render();
-      case 'ob-finish': await window.ou.finishOnboarding(); S.onboarded = true; ui.obOpen = false; render.keepScroll = false; render.force = true; return render();
+      case 'ob-finish': if (S.tokens.length && !S.enabled) { await window.ou.setEnabled(true); toast('Use is on', 'bolt'); } await window.ou.finishOnboarding(); S.onboarded = true; ui.obOpen = false; render.keepScroll = false; render.force = true; return render();
       case 'ob-perms': ui.obOpen = true; ui.ob = 1; render.force = true; return render();
       case 'ob-close': ui.obOpen = false; render.force = true; return render();
       case 'edit-name': ui.editingName = true; render.force = true; return render();
