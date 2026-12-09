@@ -13,6 +13,8 @@ routes = [
 directory = "./public"
 binding = "ASSETS"
 not_found_handling = "404-page"
+# Browsers' page requests must reach the Worker too (/download, /claim, redirects).
+run_worker_first = true
 
 [[durable_objects.bindings]]
 name = "ACCOUNT"
@@ -24,3 +26,8 @@ new_sqlite_classes = ["Account"]
 
 [observability]
 enabled = true
+
+# Conversion events (downloads, GitHub clicks, installs, agents connected). No cookies, no personal data.
+[[analytics_engine_datasets]]
+binding = "EVENTS"
+dataset = "openuse_events"

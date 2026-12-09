@@ -16,6 +16,20 @@ const { TOOLS, toolsFor, validateArgs, INSTRUCTIONS } = toolsModule;
 const VERSION = '0.2.0';
 const BUILD = '2026-12-09a';
 const REPO = 'https://github.com/mylesndavid/openuse';
+
+// One data point per conversion step. Country and referrer host only; nothing personal.
+function track(env, req, event, src = '') {
+  try {
+    const url = new URL(req.url);
+    let ref = '';
+    try { ref = new URL(req.headers.get('Referer') || '').hostname; } catch {}
+    env.EVENTS?.writeDataPoint({
+      indexes: [event],
+      blobs: [event, src || url.searchParams.get('src') || '', ref, req.cf?.country || '', url.searchParams.get('utm_source') || ''],
+      doubles: [1],
+    });
+  } catch {}
+}
 const CALL_TIMEOUT_MS = 90_000;
 const ALPHABET = 'abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
@@ -59,8 +73,8 @@ export default {
     if (url.hostname === 'www.openuse.sh') return Response.redirect(`https://openuse.sh${url.pathname}${url.search}`, 301);
 
     // Stable links: the latest signed DMG on GitHub Releases, and the repo.
-    if (url.pathname === '/download' || url.pathname === '/download/') return Response.redirect(`${REPO}/releases/latest/download/openuse-mac.dmg`, 302);
-    if (url.pathname === '/github') return Response.redirect(REPO, 302);
+    if (url.pathname === '/download' || url.pathname === '/download/') { track(env, req, 'download'); return Response.redirect(`${REPO}/releases/latest/download/openuse-mac.dmg`, 302); }
+    if (url.pathname === '/github') { track(env, req, 'github'); return Response.redirect(REPO, 302); }
 
     if (url.pathname === '/health') return json({ name: 'open-use', version: VERSION, build: BUILD, edge: req.cf?.colo });
 
@@ -69,7 +83,9 @@ export default {
     if (claim) {
       const account = accountOf(claim[1], 'oui');
       if (!account) return json({ error: 'Invalid invite link.' }, 404);
-      return env.ACCOUNT.get(env.ACCOUNT.idFromName(account)).fetch(req);
+      const res = await env.ACCOUNT.get(env.ACCOUNT.idFromName(account)).fetch(req);
+      if (req.method === 'POST' && res.ok) track(env, req, 'agent_connected');
+      return res;
     }
 
     if (url.pathname === '/api/accounts' && req.method === 'POST') {
@@ -81,6 +97,7 @@ export default {
       const ownerKey = `ouk_${account}_${rand(40)}`;
       const stub = env.ACCOUNT.get(env.ACCOUNT.idFromName(account));
       await stub.init(account, await sha256(ownerKey));
+      track(env, req, 'install');
       return json({ account, ownerKey }, 201);
     }
 
