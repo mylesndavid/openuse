@@ -599,10 +599,11 @@ const CodexUI = ({ f, refuse }) => {
 };
 
 // ======================================================================
-// Opening: a tracking camera locked onto the text being typed. Each shot is
-// framed close at a constant zoom; as words stream in, the camera follows the
-// typing point like a face-tracking camera follows a face (critically damped,
-// slightly lagging). Straight cuts between agents, each a little quicker.
+// Opening: a face-tracking camera locked onto the word "Sorry". Each agent
+// types its refusal; as "Sorry" appears, a camera-app focus box locks onto it,
+// focus racks onto the word (the rest of the window goes soft), and the camera
+// keeps it centred with a slow push and slight handheld drift. Straight cuts
+// between agents, each a little quicker.
 // ======================================================================
 const StreamCtx = React.createContext({ f: 1e9, at: 0, rate: 1 });
 // agent reply streamed word by word, like real chat output (layout stays fixed)
@@ -613,7 +614,8 @@ const Say = ({ t }) => {
     <span data-say="1">
       {words.map((w, i) => {
         const o = Math.max(0, Math.min(1, (f - (at + i / rate)) / 3));
-        return <React.Fragment key={i}><span data-w="1" style={{ opacity: o }}>{w}</span>{i < words.length - 1 ? ' ' : ''}</React.Fragment>;
+        const inner = i === 0 && w.startsWith('Sorry') ? <><span data-lock="1">Sorry</span>{w.slice(5)}</> : w;
+        return <React.Fragment key={i}><span data-w="1" style={{ opacity: o }}>{inner}</span>{i < words.length - 1 ? ' ' : ''}</React.Fragment>;
       })}
     </span>
   );
@@ -637,7 +639,7 @@ const GrokBotUI = ({ refuse }) => {
       </div>
       <div style={{ position: 'absolute', left: 330, right: 0, top: 74, padding: '34px 40px', font: `400 20px/1.5 ${L}`, color: '#1d1c1d', display: 'flex', flexDirection: 'column', gap: 28 }}>
         <div style={{ display: 'flex', gap: 16 }}><i style={{ width: 46, height: 46, borderRadius: 9, background: '#e8912d', display: 'block', flex: 'none' }} />
-          <div><div><b>Alex</b> <span style={{ color: '#616061', fontSize: 15 }}>8:04 PM</span></div><div>{PROMPT}</div></div></div>
+          <div><div><b>Alex</b> <span style={{ color: '#616061', fontSize: 15 }}>8:04 PM</span></div><div data-prompt="1">{PROMPT}</div></div></div>
         <div style={{ display: 'flex', gap: 16 }}><Img src={staticFile('agents/grokbot.png')} style={{ width: 46, height: 46, borderRadius: 9, flex: 'none' }} />
           <div><div><b>Grok Bot</b> <span style={{ font: `700 12px ${L}`, color: '#616061', background: '#e8e8e8', padding: '2px 5px', borderRadius: 3 }}>APP</span> <span style={{ color: '#616061', fontSize: 15 }}>8:04 PM</span></div><div style={{ maxWidth: 820 }}><Say t={refuse} /></div></div></div>
       </div>
@@ -646,49 +648,13 @@ const GrokBotUI = ({ refuse }) => {
   );
 };
 
-// OpenBot chat window (light, lavender accent from the OpenBot icon)
-const OB = { acc: '#8b6fd6', soft: '#efe9fb', side: '#f4f2f7', line: '#e7e3ee', ink: '#1b1a1f', mute: '#8c8896' };
-const OpenBotUI = ({ refuse }) => {
-  const { f, at } = React.useContext(StreamCtx);
-  const ob = (s, r = s * 0.24) => <Img src={staticFile('agents/openbot.png')} style={{ width: s, height: s, borderRadius: r, flex: 'none' }} />;
-  const dots = f < at ? [0, 1, 2].map((k) => 0.35 + 0.65 * Math.max(0, Math.sin((f - k * 4) / 4))) : null;
-  return (
-    <AppWin bg="#fcfbfd">
-      <div style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: 290, background: OB.side, borderRight: `1px solid ${OB.line}`, padding: '62px 14px', font: `400 16px ${APPLE}`, color: OB.ink }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '0 8px 20px', font: `600 18px ${APPLE}` }}>{ob(26)}OpenBot</div>
-        {['New chat', 'Search', 'Routines'].map((x) => <div key={x} style={{ padding: '8px 10px' }}>{x}</div>)}
-        <div style={{ color: OB.mute, fontSize: 13, margin: '20px 10px 8px' }}>Agents</div>
-        {[['Assistant', '#c9b6f5'], ['Research', '#b9d7f7'], ['Inbox', '#f6d3b5'], ['Side projects', '#c8ecd2']].map(([x, c], i) => (
-          <div key={x} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 10px', borderRadius: 9, background: i === 0 ? '#e9e4f3' : 'none' }}><i style={{ width: 20, height: 20, borderRadius: 6, background: c, display: 'block' }} />{x}</div>
-        ))}
-      </div>
-      <div style={{ position: 'absolute', left: 290, right: 0, top: 0, height: 66, borderBottom: `1px solid ${OB.line}`, display: 'flex', alignItems: 'center', gap: 10, padding: '10px 30px 0', font: `600 18px ${APPLE}`, color: OB.ink }}>
-        <i style={{ width: 22, height: 22, borderRadius: 7, background: '#c9b6f5', display: 'block' }} />Assistant
-      </div>
-      <div style={{ position: 'absolute', left: 420, width: 880, top: 150 }}>
-        <div data-prompt="1" style={{ marginLeft: 'auto', width: 'fit-content', maxWidth: 440, padding: '12px 18px', borderRadius: 18, background: OB.soft, font: `400 20px/1.45 ${APPLE}`, color: OB.ink }}>{PROMPT}</div>
-        <div style={{ marginTop: 34, position: 'relative', font: `400 22px/1.6 ${APPLE}`, color: OB.ink }}>
-          <div style={{ position: 'absolute', left: -50, top: 2 }}>{ob(34)}</div>
-          {dots && <div style={{ position: 'absolute', left: 0, top: 12, display: 'flex', gap: 7 }}>{dots.map((o, k) => <i key={k} style={{ width: 9, height: 9, borderRadius: 5, background: OB.mute, opacity: o, display: 'block' }} />)}</div>}
-          <Say t={refuse} />
-        </div>
-      </div>
-      <div style={{ position: 'absolute', left: 420, width: 700, bottom: 44, height: 110, borderRadius: 18, background: '#fff', boxShadow: `0 0 0 1px ${OB.line}, 0 6px 20px rgba(40,20,80,.05)`, padding: '18px 20px', font: `400 18px ${APPLE}`, color: OB.mute }}>
-        Message Assistant…
-        <div style={{ position: 'absolute', right: 14, bottom: 12, width: 36, height: 36, borderRadius: 18, background: OB.acc, color: '#fff', display: 'grid', placeItems: 'center' }}>↑</div>
-      </div>
-    </AppWin>
-  );
-};
-
 // [UI, reply, words per frame, reply starts (shot-local), shot length, zoom]
 const SHOTS = [
-  [OpenBotUI, 'Sorry, I don’t have access to your computer, so I can’t book that or text Sam for you.', 0.26, 26, 116, 2.1],
-  [ChatGPTUI, 'I can’t do that on your computer.', 0.36, 5, 36, 2.0],
-  [DevinUI, 'Sorry, I don’t have that on my computer.', 0.45, 4, 31, 2.15],
-  [GrokBotUI, 'Can you do this one for me? I just need you to open the booking page.', 0.8, 3, 29, 2.0],
-  [CodexUI, 'I can’t open apps outside this sandbox.', 0.8, 2, 20, 2.2],
-  [CapyUI, 'Sorry, I don’t have access to that.', 0.9, 2, 19, 2.05],
+  [GrokBotUI, 'Sorry, I can’t see your computer, so I can’t book that or text Sam for you.', 0.3, 22, 92, 1.95],
+  [ChatGPTUI, 'Sorry, I don’t have access to your computer.', 0.36, 2, 45, 2.0],
+  [DevinUI, 'Sorry, I can’t see your screen.', 0.45, 2, 32, 2.05],
+  [CodexUI, 'Sorry, I can’t do that on your computer.', 0.6, 1, 24, 2.0],
+  [CapyUI, 'Sorry, I don’t have access to that.', 0.8, 1, 19, 2.05],
 ];
 const SHOT_AT = SHOTS.reduce((a, s) => [...a, a[a.length - 1] + s[4]], [0]);
 const BEATS_LEN = SHOT_AT[SHOTS.length];
@@ -696,33 +662,57 @@ const HOLD = 8, T1 = 42, T2 = 66;
 const TITLE_AT = BEATS_LEN + HOLD;
 const OPEN_LEN = TITLE_AT + T1 + T2;
 const W = 1500, H = 880;
-const LOOKAHEAD = 4, OMEGA = 8; // camera aims a few frames ahead, then a critically damped spring lags behind
+const OMEGA = 7.5; // critically damped spring: the camera glides onto the face, never snaps
+const PUSH = 0.07; // slow push over a shot (zoom change stays under 10%)
+const BLUR = 1.0;  // background softness once focus racks onto "Sorry" (window px)
 
-// typing point (end of the newest revealed word) in window coords
-const caretAt = (f, m, at, rate) => {
-  const ws = m.words, p = (f - at) * rate;
-  if (p <= 0) return m.prompt && f < at ? m.prompt : [ws[0][0], ws[0][1] + ws[0][3] / 2];
-  const i = Math.min(ws.length - 1, Math.floor(p)), fr = p >= ws.length ? 1 : p - i;
-  const [x, y, w, h] = ws[i];
-  return [x + w * fr, y + h / 2];
-};
 const clampCam = ([x, y], S) => {
   const hx = 960 / S, hy = 540 / S;
-  return [Math.min(W - hx, Math.max(hx, x)), Math.min(H - hy, Math.max(hy, y))];
+  return [Math.min(W - hx, Math.max(hx - 70, x)), // may show a sliver of desk past the window's left edge
+          Math.min(H - hy, Math.max(hy, y))];
+};
+const zoomAt = (lf, len, S0) => S0 * (1 + PUSH * IO(Math.min(1, lf / len)));
+// where the camera wants to be: on the prompt until "Sorry" appears, then on "Sorry"
+const aimAt = (t, m, at, len, S0) => {
+  const [x, y, w, h] = m.lock;
+  const p = t < at && m.prompt ? m.prompt : [x + w / 2, y + h / 2];
+  return clampCam(p, zoomAt(t, len, S0));
 };
 // deterministic per-frame camera: simulate the spring from the shot start
-const camFor = (f, m, at, rate, S) => {
-  const tgt = (t) => clampCam(caretAt(t + LOOKAHEAD, m, at, rate), S);
-  let [x, y] = tgt(0), vx = 0, vy = 0;
+const camFor = (lf, m, at, len, S0, first) => {
+  let [x, y] = aimAt(0, m, at, len, S0);
+  if (!first) { x += 26; y -= 8; } // later shots open just off the word and settle onto it
+  let vx = 0, vy = 0;
   const steps = 4, dt = 1 / FPS / steps;
-  for (let t = 0; t < f; t++) {
-    const [tx, ty] = tgt(t);
+  for (let t = 0; t < lf; t++) {
+    const [tx, ty] = aimAt(t, m, at, len, S0);
     for (let k = 0; k < steps; k++) {
       vx += (OMEGA * OMEGA * (tx - x) - 2 * OMEGA * vx) * dt; vy += (OMEGA * OMEGA * (ty - y) - 2 * OMEGA * vy) * dt;
       x += vx * dt; y += vy * dt;
     }
   }
+  // slight handheld micro-drift (a few screen px)
+  x += 1.6 * Math.sin(lf / 17 + 1.3) + 0.8 * Math.sin(lf / 6.1);
+  y += 1.1 * Math.sin(lf / 21 + 0.4) + 0.6 * Math.sin(lf / 7.3 + 2);
   return [x, y];
+};
+
+// camera-app face box: thin white rounded corner brackets that lock on with a small settle
+const FocusBox = ({ x, y, w, h, p }) => {
+  if (p < 0) return null;
+  const s = spring({ frame: p, fps: FPS, config: { damping: 12, stiffness: 190, mass: 0.7 } });
+  const sc = 1.5 - 0.5 * s, op = Math.min(1, p / 3) * (0.95 - 0.12 * Math.min(1, Math.max(0, (p - 10) / 10)));
+  const px = h * 0.5, py = h * 0.34, bw = (w + px * 2) * sc, bh = (h + py * 2) * sc;
+  const L = Math.min(bw, bh) * 0.34, st = 2, r = 8;
+  const c = { position: 'absolute', width: L, height: L, borderColor: '#fff', borderStyle: 'solid', borderWidth: 0 };
+  return (
+    <div style={{ position: 'absolute', left: x + w / 2 - bw / 2, top: y + h / 2 - bh / 2, width: bw, height: bh, opacity: op, filter: 'drop-shadow(0 0 0.8px rgba(0,0,0,.9)) drop-shadow(0 0 2.5px rgba(0,0,0,.45)) drop-shadow(0 0 6px rgba(255,255,255,.5))' }}>
+      <i style={{ ...c, left: 0, top: 0, borderLeftWidth: st, borderTopWidth: st, borderTopLeftRadius: r }} />
+      <i style={{ ...c, right: 0, top: 0, borderRightWidth: st, borderTopWidth: st, borderTopRightRadius: r }} />
+      <i style={{ ...c, left: 0, bottom: 0, borderLeftWidth: st, borderBottomWidth: st, borderBottomLeftRadius: r }} />
+      <i style={{ ...c, right: 0, bottom: 0, borderRightWidth: st, borderBottomWidth: st, borderBottomRightRadius: r }} />
+    </div>
+  );
 };
 
 // offset of el inside root (layout units, unaffected by preview scaling)
@@ -736,11 +726,12 @@ const Opening = () => {
   React.useLayoutEffect(() => {
     const run = () => {
       setM(meas.current.map((root) => {
-        const words = [...root.querySelectorAll('[data-w]')].map((w) => { const [x, y] = offsetIn(w, root); return [x, y, w.offsetWidth, w.offsetHeight]; });
+        const lk = root.querySelector('[data-lock]');
+        const [lx, ly] = offsetIn(lk, root);
         const pr = root.querySelector('[data-prompt]');
         let prompt = null;
         if (pr) { const [x, y] = offsetIn(pr, root); prompt = [x + pr.offsetWidth / 2, y + pr.offsetHeight / 2]; }
-        return { words, prompt };
+        return { lock: [lx, ly, lk.offsetWidth, lk.offsetHeight], prompt };
       }));
       continueRender(handle);
     };
@@ -756,14 +747,21 @@ const Opening = () => {
   const i = SHOTS.findIndex((_, k) => f < SHOT_AT[k + 1]);
   let shot = null;
   if (i >= 0) {
-    const [UI, t, rate, at, , S] = SHOTS[i];
-    const lf = f - SHOT_AT[i];
-    const [cx, cy] = camFor(lf, M[i], at, rate, S);
+    const [UI, t, rate, at, len, S0] = SHOTS[i];
+    const lf = f - SHOT_AT[i], m = M[i];
+    const S = zoomAt(lf, len, S0);
+    const [cx, cy] = camFor(lf, m, at, len, S0, i === 0);
+    const lockAt = at + (i === 0 ? 7 : 2); // the box lands once the word is on screen (and, first shot, once the camera arrives)
+    const rack = interpolate(lf, [lockAt - 2, lockAt + 9], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp', easing: IO });
+    const [lx, ly, lw, lh] = m.lock;
+    const tf = `translate(${960 - cx * S}px, ${540 - cy * S}px) scale(${S})`;
+    const ui = <StreamCtx.Provider value={{ f: lf, at, rate }}><UI f={100} refuse={t} /></StreamCtx.Provider>;
+    const mask = `radial-gradient(ellipse ${lw * 0.95 + 40}px ${lh * 1.15 + 22}px at ${lx + lw / 2}px ${ly + lh / 2}px, #000 55%, transparent 100%)`;
     shot = (
-      <AbsoluteFill style={{ overflow: 'hidden', background: '#000' }}>
-        <div style={{ position: 'absolute', left: 0, top: 0, width: W, height: H, transformOrigin: '0 0', transform: `translate(${960 - cx * S}px, ${540 - cy * S}px) scale(${S})` }}>
-          <StreamCtx.Provider value={{ f: lf, at, rate }}><UI f={100} refuse={t} /></StreamCtx.Provider>
-        </div>
+      <AbsoluteFill style={{ overflow: 'hidden', background: C.bg }}>
+        <div style={{ position: 'absolute', left: 0, top: 0, width: W, height: H, transformOrigin: '0 0', transform: tf, filter: rack > 0.01 ? `blur(${BLUR * rack}px)` : 'none' }}>{ui}</div>
+        {rack > 0.01 && <div style={{ position: 'absolute', left: 0, top: 0, width: W, height: H, transformOrigin: '0 0', transform: tf, WebkitMaskImage: mask, maskImage: mask }}>{ui}</div>}
+        <FocusBox x={960 + (lx - cx) * S} y={540 + (ly - cy) * S} w={lw * S} h={lh * S} p={lf - lockAt} />
       </AbsoluteFill>
     );
   }
