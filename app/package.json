@@ -7,7 +7,7 @@
   "private": true,
   "scripts": {
     "native": "scripts/build-native.sh",
-    "native:linux": "mkdir -p build && cc -O2 -o build/ou-input native/ou-input-linux.c -lX11 -lXtst -lm",
+    "native:linux": "mkdir -p build && cc -O2 -o build/ou-input native/ou-input-linux.c -lX11 -lXtst -ldl -lm",
     "native:mac": "mkdir -p build && swiftc -O native/ou-input.swift -o build/ou-input",
     "start": "npm run native && npm run sync && electron .",
     "dist": "npm run native && npm run sync && electron-builder --dir",

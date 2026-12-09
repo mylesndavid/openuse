@@ -19,7 +19,7 @@ case "$(uname -s)" in
       echo "  sudo dnf install gcc libX11-devel libXtst-devel           # Fedora" >&2
       exit 1
     fi
-    cc -O2 -Wall -Wno-unused-parameter -Wno-format-truncation -o build/ou-input native/ou-input-linux.c -lX11 -lXtst -lm
+    cc -O2 -Wall -Wno-unused-parameter -Wno-format-truncation -o build/ou-input native/ou-input-linux.c -lX11 -lXtst -ldl -lm
     ;;
   *)
     echo "build-native: unsupported OS $(uname -s)" >&2

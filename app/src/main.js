@@ -377,6 +377,7 @@ async function runBatch(msg) {
 // is using the mouse or keyboard right now, pause and tell the agent instead of fighting them.
 const HANDS_OFF_TOOLS = new Set(['click', 'move_mouse', 'drag', 'scroll', 'type_text', 'press_keys']);
 let lastInjectAt = 0;
+let handsOffWarned = false;
 // Waits up to 8 seconds for the owner to pause before giving up, so agents don't have to retry.
 async function checkHandsOff() {
   if (config.handsOff === false) return;
@@ -384,6 +385,16 @@ async function checkHandsOff() {
   for (;;) {
     const r = await desktop.send('activity').catch(() => null);
     if (!r) break;
+    // No idle clock (unsupported session, or the probe failed) is not evidence that
+    // someone is typing: null coerces to 0 and reads as "input just now", which would
+    // refuse every call forever. Treat unknown as "carry on".
+    if (r.supported === false || !Number.isFinite(r.mouse) || !Number.isFinite(r.keys)) {
+      if (!handsOffWarned) {
+        handsOffWarned = true;
+        console.warn('[open-use] idle time is unavailable here; hands-off pausing is disabled for this session');
+      }
+      break;
+    }
     const sinceInject = (Date.now() - lastInjectAt) / 1000;
     const userMouse = r.mouse < 1.5 && r.mouse < sinceInject - 0.4;
     const userKeys = r.keys < 1.5 && r.keys < sinceInject - 0.4;

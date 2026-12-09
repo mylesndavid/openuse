@@ -33,6 +33,7 @@
 #include <X11/Xatom.h>
 #include <X11/keysym.h>
 #include <X11/extensions/XTest.h>
+#include <dlfcn.h>
 
 #include <linux/uinput.h>
 #include <sys/ioctl.h>
@@ -829,24 +830,93 @@ static int session_locked(void) {
     return 0;
 }
 
-// Seconds since the last real mouse/keyboard input, from the session screensaver.
+// The X screen-saver extension gives an exact idle clock and needs no D-Bus round trip,
+// but linking libXss would add a build dependency (libxss-dev) that a working checkout
+// does not have. Load it at runtime instead: libXss.so.1 ships with any X11 desktop, and
+// when it is missing we simply fall through to the D-Bus sources.
+typedef struct {
+    Window window;
+    int state;
+    int kind;
+    unsigned long til_or_since;
+    unsigned long idle;
+    unsigned long eventMask;
+} OuScreenSaverInfo;
+
+static long x11_idle_ms(void) {
+    if (!dpy) return -1;
+    static int tried = 0;
+    static int (*fn_ext)(Display *, int *, int *) = NULL;
+    static OuScreenSaverInfo *(*fn_alloc)(void) = NULL;
+    static int (*fn_query)(Display *, Drawable, OuScreenSaverInfo *) = NULL;
+    if (!tried) {
+        tried = 1;
+        void *lib = dlopen("libXss.so.1", RTLD_NOW);
+        if (lib) {
+            fn_ext = (int (*)(Display *, int *, int *))dlsym(lib, "XScreenSaverQueryExtension");
+            fn_alloc = (OuScreenSaverInfo * (*)(void)) dlsym(lib, "XScreenSaverAllocInfo");
+            fn_query = (int (*)(Display *, Drawable, OuScreenSaverInfo *))dlsym(lib, "XScreenSaverQueryInfo");
+        }
+    }
+    if (!fn_ext || !fn_alloc || !fn_query) return -1;
+    int ev = 0, er = 0;
+    if (!fn_ext(dpy, &ev, &er)) return -1;
+    OuScreenSaverInfo *info = fn_alloc();
+    if (!info) return -1;
+    long idle = -1;
+    if (fn_query(dpy, DefaultRootWindow(dpy), info)) idle = (long)info->idle;
+    free(info);
+    return idle;
+}
+
+// Milliseconds since the last input, from whichever source this session actually has.
+// Returned value is -1 when nothing answers; the caller must treat that as unknown
+// rather than as "just now", which is what a missing value looks like if it is coerced.
+static long parse_uint_ms(const char *out) {
+    const char *p = strstr(out, "uint64");
+    if (!p) p = strstr(out, "uint32");
+    if (!p) return -1;
+    p += 6;
+    while (*p == ' ') p++;
+    if (!isdigit((unsigned char)*p)) return -1;
+    return strtol(p, NULL, 10);
+}
+
+static const char *idle_source = "none";
 static int idle_seconds(double *mouse, double *keys) {
     *mouse = *keys = -1;
+    idle_source = "none";
+
+    // Exact and no subprocess. It reports any input, so mouse and keyboard share the
+    // clock - which is what hands-off needs anyway.
+    long x = x11_idle_ms();
+    if (x >= 0) {
+        *mouse = *keys = x / 1000.0;
+        idle_source = "x11";
+        return 0;
+    }
+
+    // Wayland: GNOME's idle monitor is the reliable one, then the two screensaver
+    // interfaces (both report milliseconds).
+    static const struct { const char *cmd; const char *name; } probes[] = {
+        {"gdbus call --session --dest org.gnome.Mutter.IdleMonitor --object-path /org/gnome/Mutter/IdleMonitor/Core "
+         "--method org.gnome.Mutter.IdleMonitor.GetIdletime 2>/dev/null", "mutter"},
+        {"gdbus call --session --dest org.gnome.ScreenSaver --object-path /org/gnome/ScreenSaver "
+         "--method org.gnome.ScreenSaver.GetSessionIdleTime 2>/dev/null", "gnome-screensaver"},
+        {"gdbus call --session --dest org.freedesktop.ScreenSaver --object-path /org/freedesktop/ScreenSaver "
+         "--method org.freedesktop.ScreenSaver.GetSessionIdleTime 2>/dev/null", "freedesktop-screensaver"},
+    };
     char out[512];
-    int st = run_cmd("gdbus call --session --dest org.gnome.ScreenSaver --object-path /org/gnome/ScreenSaver "
-                     "--method org.gnome.ScreenSaver.GetSessionIdleTime 2>/dev/null",
-                     out, sizeof out, 800);
-    if (st != 0 || !strstr(out, "uint32")) {
-        st = run_cmd("gdbus call --session --dest org.freedesktop.ScreenSaver --object-path /org/freedesktop/ScreenSaver "
-                     "--method org.freedesktop.ScreenSaver.GetSessionIdleTime 2>/dev/null",
-                     out, sizeof out, 800);
-    }
-    char *p = strstr(out, "uint32");
-    if (p) {
-        long ms = strtol(p + 6, NULL, 10);
+    for (size_t i = 0; i < sizeof probes / sizeof probes[0]; i++) {
+        out[0] = 0;
+        if (run_cmd(probes[i].cmd, out, sizeof out, 900) != 0) continue;
+        long ms = parse_uint_ms(out);
+        if (ms < 0) continue;
         *mouse = *keys = ms / 1000.0;
+        idle_source = probes[i].name;
+        return 0;
     }
-    return *mouse >= 0 ? 0 : -1;
+    return -1;
 }
 
 // ---------------------------------------------------------------- backend selection
@@ -955,8 +1025,8 @@ int main(int argc, char **argv) {
             double m = 0, k = 0;
             idle_seconds(&m, &k);
             char extra[128];
-            if (m < 0) snprintf(extra, sizeof extra, ",\"mouse\":null,\"keys\":null,\"supported\":false");
-            else snprintf(extra, sizeof extra, ",\"mouse\":%.1f,\"keys\":%.1f,\"supported\":true", m, k);
+            if (m < 0) snprintf(extra, sizeof extra, ",\"mouse\":null,\"keys\":null,\"supported\":false,\"idleSource\":\"none\"");
+            else snprintf(extra, sizeof extra, ",\"mouse\":%.1f,\"keys\":%.1f,\"supported\":true,\"idleSource\":\"%s\"", m, k, idle_source);
             reply_ok(id, extra);
             continue;
         }
