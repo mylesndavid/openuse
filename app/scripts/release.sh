@@ -33,13 +33,15 @@ releaseDate: '$(date -u +%Y-%m-%dT%H:%M:%S.000Z)'
 YML
 # DMG: app + Applications link, LZMA-compressed, signed, notarized, stapled.
 ID=$(security find-identity -v -p codesigning $KC | awk '/Developer ID Application/{print $2; exit}')
-rm -rf dist/dmg dist/Open-Use.dmg && mkdir -p dist/dmg && ditto "$APP" "dist/dmg/Open Use.app" && ln -s /Applications dist/dmg/Applications
-hdiutil create -volname "Open Use" -srcfolder dist/dmg -fs HFS+ -format ULMO -ov dist/Open-Use.dmg
+# Styled window: big icons, arrow to Applications (build/dmg-settings.py, background from build/dmg/make-bg.py).
+# One-time setup: python3 -m venv ~/.local/share/openuse-dmg-venv && ~/.local/share/openuse-dmg-venv/bin/pip install dmgbuild pillow
+DMGBUILD=${DMGBUILD:-~/.local/share/openuse-dmg-venv/bin/dmgbuild}
+rm -f dist/Open-Use.dmg
+$DMGBUILD -s build/dmg-settings.py -D app="$APP" -D build="$PWD/build" "openuse" dist/Open-Use.dmg
 codesign --keychain $KC -s $ID --timestamp dist/Open-Use.dmg
 xcrun notarytool submit dist/Open-Use.dmg --key $S/AuthKey_$KEY_ID.p8 --key-id $KEY_ID --issuer $ISSUER --wait
 xcrun stapler staple dist/Open-Use.dmg
 spctl -a -t open --context context:primary-signature -vv dist/Open-Use.dmg
-rm -rf dist/dmg
 cp dist/Open-Use.dmg dist/openuse-mac.dmg
 if [[ "$PUBLISH" == 1 ]]; then
   gh release create "v$VER" dist/openuse-mac.dmg dist/openuse-mac.zip dist/latest-mac.yml --repo mylesndavid/openuse --title "openuse $VER" --notes-file "${NOTES:-/dev/null}" --latest

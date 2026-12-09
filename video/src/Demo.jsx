@@ -4,7 +4,7 @@ import { loadFont } from '@remotion/google-fonts/Geist';
 import { loadFont as loadMono } from '@remotion/google-fonts/GeistMono';
 import { P } from './icons.js';
 import { DEVIN_MARK, CAPY_MARK, DEVIN_WORD, CAPY_WORD } from './brand.js';
-import { Img, staticFile } from 'remotion';
+import { Img, staticFile, Audio } from 'remotion';
 
 const { fontFamily: SANS } = loadFont('normal', { weights: ['400', '500', '600', '700'] });
 const { fontFamily: MONO } = loadMono('normal', { weights: ['400', '500'] });
@@ -1315,7 +1315,7 @@ const EndCard = () => {
       <div style={{ position: 'absolute', top: 330, width: '100%', textAlign: 'center', font: `500 56px/1 ${SANS}`, letterSpacing: '-0.03em', color: C.mute, opacity: lerp(f, EC.pre, EC.pre + 10, 0, 1), transform: `translateY(${-50 * b}px)` }}>Computer use for</div>
       <div style={{ position: 'relative', font: `600 124px/1 ${SANS}`, letterSpacing: '-0.045em', color: C.text, whiteSpace: 'nowrap', transform: `translateY(${-50 * b}px)` }}>
         <span style={{ visibility: 'hidden' }}>{TAG1 + TAG2}</span>
-        <span style={{ position: 'absolute', left: 0, top: 0 }}>{TAG1.slice(0, n1)}{TAG2.slice(0, n2)}<Caret on={caretOn} /></span>
+        <span style={{ position: 'absolute', left: 0, top: 0 }}>{TAG1.slice(0, n1)}<span style={{ color: '#5a78ff' }}>{TAG2.slice(0, n2)}</span><Caret on={caretOn} /></span>
       </div>
       <div style={{ position: 'absolute', top: 640, display: 'flex', alignItems: 'center', gap: 16, opacity: b, transform: `translateY(${(1 - b) * 14}px)`, font: `500 34px ${MONO}`, color: C.mute }}>
         <OUMark size={26} /><span style={{ color: C.text, font: `600 38px ${SANS}`, letterSpacing: '-0.03em' }}>openuse</span><span style={{ color: C.faint }}>·</span>openuse.sh
@@ -1337,6 +1337,7 @@ export const DURATION = END_AT + EC.len;
 export const Demo = () => (
   <AbsoluteFill style={{ background: C.bg, fontFamily: SANS }}>
     <Backdrop />
+    <Audio src={staticFile('score.wav')} />
     {SCENES.map(([from, dur, S], i) => (
       <Sequence key={i} from={from} durationInFrames={dur}>
         <Fade dur={dur} inF={SCENES[i][3]} outF={SCENES[i][4]} zoomOut={1}><S /></Fade>
