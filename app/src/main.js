@@ -24,6 +24,7 @@ const IS_MAC = process.platform === 'darwin';
 const IS_LINUX = process.platform === 'linux';
 const KILL_SHORTCUT = 'CommandOrControl+Shift+Escape';
 const KILL_LABEL = IS_MAC ? '⌘⇧esc' : 'Ctrl+Shift+Esc';
+const KILL_CAPS = IS_MAC ? ['⌘', '⇧', 'esc'] : ['Ctrl', 'Shift', 'Esc'];
 
 // A Wayland session only hands out pixels through the desktop portal, and Chromium's
 // PipeWire capturer is what speaks to it. Harmless on X11, required on Wayland.
@@ -516,7 +517,7 @@ function showOverlay(agent, label, keepTimer = false) {
   const w = activeOverlay();
   if (!w) return;
   if (!w.isVisible()) w.showInactive();
-  sendTo(w, { type: 'active', agent, label, shortcut: KILL_LABEL });
+  sendTo(w, { type: 'active', agent, label, shortcut: KILL_LABEL, shortcutCaps: KILL_CAPS });
   if (keepTimer && overlayIdle) return;
   clearTimeout(overlayIdle);
   overlayIdle = setTimeout(() => !inFlight && hideOverlay(), SESSION_IDLE_MS);
@@ -1196,12 +1197,19 @@ app.whenReady().then(async () => {
   createOverlay();
   updateDockIcon();
   for (const ev of ['display-added', 'display-removed', 'display-metrics-changed']) screen.on(ev, () => createOverlay());
-  tray = new Tray(trayIcon(config.enabled));
-  updateTray();
+  // A missing tray host (GNOME without the AppIndicator extension, a bare session) must
+  // not stop the app from starting: the window and the overlay still work without one.
+  try {
+    tray = new Tray(trayIcon(config.enabled));
+    updateTray();
+  } catch (err) {
+    console.warn('[open-use] no system tray available here:', err.message);
+  }
 
-  globalShortcut.register(KILL_SHORTCUT, () => {
+  const bound = globalShortcut.register(KILL_SHORTCUT, () => {
     if (config.enabled) setEnabled(false, { reason: `Turned off with ${KILL_LABEL}. Agents can't control this computer.` });
   });
+  if (!bound) console.warn(`[open-use] ${KILL_LABEL} is already taken on this desktop; the stop shortcut will not work`);
 
   if (config.enabledUntil) {
     const left = config.enabledUntil - Date.now();

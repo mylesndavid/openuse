@@ -37,7 +37,7 @@ const TOOLS = [
         y: point('Y in screenshot coordinates'),
         button: { type: 'string', enum: ['left', 'right', 'middle'], default: 'left' },
         clicks: { type: 'integer', minimum: 1, maximum: 3, default: 1, description: '2 for double-click.' },
-        modifiers: { type: 'array', items: { type: 'string', enum: ['cmd', 'shift', 'option', 'ctrl'] } },
+        modifiers: { type: 'array', items: { type: 'string', enum: ['cmd', 'super', 'shift', 'alt', 'option', 'ctrl'] } },
         screenshot: { type: 'boolean', description: 'Return a fresh screenshot after the click.' },
       },
     },
@@ -70,13 +70,13 @@ const TOOLS = [
   {
     name: 'type_text',
     scope: 'desktop',
-    description: 'Type text into the focused field, as if from the keyboard.',
+    description: 'Type text into whichever window has keyboard focus, as if from the keyboard. Prefer the desktop_type tool for app fields: this one goes to the focused window, which can be the terminal your agent is running in.',
     inputSchema: { type: 'object', required: ['text'], properties: { ...computerArg, text: { type: 'string' }, screenshot: { type: 'boolean' } } },
   },
   {
     name: 'press_keys',
     scope: 'desktop',
-    description: 'Press a key or shortcut, e.g. "return", "cmd+space", "cmd+shift+4", "down". Use spaces to press several in a row: "tab tab return".',
+    description: 'Press a key or shortcut, e.g. "return", "ctrl+c", "super+space", "down". Use spaces to press several in a row: "tab tab return". "cmd" and "super" are the same key: Command on macOS, the Windows/Super key on Linux; use "ctrl" for control.',
     inputSchema: { type: 'object', required: ['keys'], properties: { ...computerArg, keys: { type: 'string' }, screenshot: { type: 'boolean' } } },
   },
   {
