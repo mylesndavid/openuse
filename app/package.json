@@ -3,6 +3,8 @@
   "productName": "Open Use",
   "version": "0.1.3",
   "description": "Let any agent use your computer — on your terms.",
+  "author": "Open Use",
+  "homepage": "https://github.com/Zethrus/openuse",
   "main": "src/main.js",
   "private": true,
   "scripts": {
@@ -52,6 +54,7 @@
       "category": "Development",
       "icon": "src/assets/icon.png",
       "executableName": "openuse",
+      "maintainer": "Victor <personal@zethr.us>",
       "synopsis": "Computer use for any agent, anywhere",
       "description": "One MCP endpoint that lets any agent use this computer through the accessibility tree, in the background, only while Use is on.",
       "target": [
@@ -59,12 +62,10 @@
         "deb"
       ],
       "desktop": {
-        "entry": {
-          "Name": "Open Use",
-          "Comment": "Let any agent use this computer",
-          "Categories": "Development;Utility;",
-          "Keywords": "agent;mcp;automation;computer-use;"
-        }
+        "Name": "Open Use",
+        "Comment": "Let any agent use this computer",
+        "Categories": "Development;Utility;",
+        "Keywords": "agent;mcp;automation;computer-use;"
       }
     },
     "files": [
