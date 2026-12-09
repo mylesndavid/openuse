@@ -2,7 +2,7 @@
   "name": "open-use",
   "productName": "Open Use",
   "version": "0.1.1",
-  "description": "Let any agent use your computer \u2014 on your terms.",
+  "description": "Let any agent use your computer — on your terms.",
   "main": "src/main.js",
   "private": true,
   "scripts": {
@@ -11,7 +11,8 @@
     "dist": "npm run native && npm run sync && electron-builder --mac --dir",
     "icon": "electron scripts/render-icon.js",
     "sync": "mkdir -p src/relay && cp ../server/src/*.js src/relay/",
-    "release": "scripts/release.sh"
+    "release": "scripts/release.sh",
+    "dist:win": "npm run sync && electron-builder --win --publish never"
   },
   "license": "MIT",
   "dependencies": {
@@ -39,21 +40,57 @@
       "gatekeeperAssess": false,
       "entitlements": "build/entitlements.mac.plist",
       "entitlementsInherit": "build/entitlements.mac.plist",
-      "notarize": false
+      "notarize": false,
+      "extraResources": [
+        {
+          "from": "build/ou-input",
+          "to": "ou-input"
+        },
+        {
+          "from": "build/agent-desktop",
+          "to": "agent-desktop"
+        }
+      ]
     },
     "files": [
       "src/**/*",
       "package.json"
     ],
-    "extraResources": [
-      {
-        "from": "build/ou-input",
-        "to": "ou-input"
-      },
-      {
-        "from": "build/agent-desktop",
-        "to": "agent-desktop"
-      }
-    ]
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon-win.png",
+      "artifactName": "openuse-windows.${ext}",
+      "extraResources": [
+        {
+          "from": "build/win/ou-input.exe",
+          "to": "ou-input.exe"
+        },
+        {
+          "from": "build/win/agent-desktop",
+          "to": "agent-desktop"
+        }
+      ],
+      "publish": [
+        {
+          "provider": "generic",
+          "url": "https://github.com/mylesndavid/openuse/releases/latest/download"
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "artifactName": "openuse-windows.${ext}",
+      "shortcutName": "Open Use",
+      "uninstallDisplayName": "Open Use",
+      "deleteAppDataOnUninstall": false
+    }
   }
 }

@@ -78,6 +78,11 @@
 <script src="brandmarks.js"></script>
 <script src="agents.js"></script>
 <script>
+  const WIN = /Windows/.test(navigator.userAgent);
+  if (WIN) {
+    document.getElementById('what').textContent = 'is using this PC';
+    document.querySelector('#kbd .caps').innerHTML = '<b>Ctrl</b><b>Alt</b><b>Esc</b>';
+  }
   const body = document.body, ghost = document.getElementById('ghost');
   let agentName = 'Agent', ghostTimer;
   function placeGhost(x, y) {
@@ -105,7 +110,7 @@
       document.getElementById('tag').innerHTML = (a ? window.OU.aico(a, 14) : '') + '<span></span>';
       document.getElementById('tag').lastChild.textContent = agentName;
       body.classList.remove('calm');
-      document.getElementById('what').textContent = m.label || 'is using this Mac';
+      document.getElementById('what').textContent = m.label || (WIN ? 'is using this PC' : 'is using this Mac');
       body.classList.add('on');
     } else if (m.type === 'driving') {
       body.classList.remove('on'); body.classList.add('calm');

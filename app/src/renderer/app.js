@@ -45,7 +45,11 @@ async function copy(text, what = 'Copied') {
 }
 
 const { AGENTS, agentById, agentFor, aico } = window.OU;
-const stopKeys = (lg = false) => `<span class="keys${lg ? ' lg' : ''}" title="Command Shift Escape"><kbd>⌘</kbd><kbd>⇧</kbd><kbd>esc</kbd></span>`;
+const isWin = () => !!S && S.platform === 'win32';
+const MACHINE = () => (isWin() ? 'PC' : 'Mac');
+const stopKeys = (lg = false) => isWin()
+  ? `<span class="keys${lg ? ' lg' : ''}" title="Control Alt Escape"><kbd>Ctrl</kbd><kbd>Alt</kbd><kbd>Esc</kbd></span>`
+  : `<span class="keys${lg ? ' lg' : ''}" title="Command Shift Escape"><kbd>⌘</kbd><kbd>⇧</kbd><kbd>esc</kbd></span>`;
 const miniSwitch = (on) => `<span class="mini-sw ${on ? 'on' : ''}"></span>`;
 
 // ---------------- Derived ----------------
@@ -223,14 +227,14 @@ function computerView() {
   const until = self && S.enabledUntil ? `Turns off ${new Date(S.enabledUntil).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}` : '';
   const conn = self
     ? S.link.status === 'online'
-      ? `<span class="chip"><span class="dot on" style="box-shadow:none"></span>Connected · ${S.server.mode === 'cloud' ? 'openuse.sh' : S.server.mode === 'builtin' ? 'this Mac only' : 'your server'}</span>`
+      ? `<span class="chip"><span class="dot on" style="box-shadow:none"></span>Connected · ${S.server.mode === 'cloud' ? 'openuse.sh' : S.server.mode === 'builtin' ? `this ${MACHINE()} only` : 'your server'}</span>`
       : `<span class="chip"><span class="dot off"></span>${esc(S.link.error || 'Connecting…')}</span>`
     : `<span class="chip"><span class="dot ${c.online ? 'on' : 'off'}" style="box-shadow:none"></span>${c.online ? 'Online' : `Offline · seen ${ago(c.last_seen)}`}</span>`;
 
   return `${topbar(`<span>Computers</span>${icon('chevronRight', 12)}<b>${esc(c.name)}</b>`)}
   <div class="page" data-key="computer-${esc(c.id)}">
     ${self ? permBanner() : ''}
-    ${self && !S.enabled && S.waitingAgent ? `<div class="banner" style="margin-bottom:16px"><span class="ic">${aico(agentFor(S.waitingAgent.name), 20) || icon('bolt')}</span><div class="grow"><b>${esc(S.waitingAgent.name)} is waiting to use this Mac.</b> Use is off, so it can’t do anything yet.</div><button class="btn primary sm" data-act="master">Turn on</button></div>` : ''}
+    ${self && !S.enabled && S.waitingAgent ? `<div class="banner" style="margin-bottom:16px"><span class="ic">${aico(agentFor(S.waitingAgent.name), 20) || icon('bolt')}</span><div class="grow"><b>${esc(S.waitingAgent.name)} is waiting to use this ${MACHINE()}.</b> Use is off, so it can’t do anything yet.</div><button class="btn primary sm" data-act="master">Turn on</button></div>` : ''}
     <div class="hero ${c.use_on ? 'is-live' : ''}">
       <div class="beam"></div><div class="floor"></div>
       <div class="hero-meta">
@@ -239,7 +243,7 @@ function computerView() {
             ? `<input id="name-input" value="${esc(c.name)}" maxlength="40" />`
             : `<span>${esc(c.name)}</span>${self ? `<button class="icon-btn edit" data-act="edit-name" title="Rename">${icon('edit', 14)}</button>` : ''}`
         }</div>
-        <div class="hero-sub"><span>${esc(c.model || 'Mac')}${c.self ? ' · This Mac' : ''}</span>${conn}</div>
+        <div class="hero-sub"><span>${esc(c.model || 'Mac')}${c.self ? ` · This ${MACHINE()}` : ''}</span>${conn}</div>
       </div>
       <div class="hero-right">${self ? `${S.tokens.length ? heroAgents() : ''}${quickConnect()}` : heroAgents()}</div>
       <div class="hero-center">
@@ -249,7 +253,7 @@ function computerView() {
             : `<button class="switch ${c.use_on ? 'on' : ''}" ${c.use_on ? `data-act="remote-off" data-id="${esc(c.id)}"` : 'disabled'} aria-label="Use"><span class="knob"></span></button>`
         }
         <div class="state-big">${c.use_on ? 'On' : 'Off'}</div>
-        <div class="state-sub">${c.use_on ? (self ? 'Any agent with a key can use this Mac.' : 'Agents can use that computer. Click to turn it off.') : self ? 'Flip it on and every agent you’ve connected can use this Mac.' : 'Turn it on from that computer.'}</div>
+        <div class="state-sub">${c.use_on ? (self ? `Any agent with a key can use this ${MACHINE()}.` : 'Agents can use that computer. Click to turn it off.') : self ? `Flip it on and every agent you’ve connected can use this ${MACHINE()}.` : 'Turn it on from that computer.'}</div>
       </div>
       <div class="hero-foot">${
         self
@@ -291,7 +295,7 @@ function snippet(key) {
   if (ui.tab === 'claude') {
     raw = `claude mcp add --transport http open-use ${url} \\\n  --header "Authorization: Bearer ${k}"`;
     body = `<span class="k">claude</span> mcp add --transport http open-use <span class="s">${hl(url)}</span> \\\n  --header <span class="s">"Authorization: Bearer ${hl(k)}"</span>`;
-    foot = 'Run in a terminal, then ask Claude to “take a screenshot of my Mac”.';
+    foot = 'Run in a terminal, then ask Claude to “take a screenshot of my computer”.';
   } else if (ui.tab === 'cursor') {
     raw = JSON.stringify({ mcpServers: { 'open-use': { url, headers: { Authorization: `Bearer ${k}` } } } }, null, 2);
     body = hl(raw).replace(/(&quot;[^&]*?&quot;)(:)/g, '<span class="k">$1</span>$2');
@@ -387,8 +391,8 @@ function settingsView() {
     <h2>Server</h2>
     <div class="card">
       <div class="row">
-        <div class="grow"><div class="t">Where agents connect</div><div class="d">${d.mode === 'cloud' ? 'Open Use Cloud — reachable from anywhere.' : d.mode === 'builtin' ? 'This Mac is the server. Local agents only.' : 'A relay you host yourself.'}</div></div>
-        <div class="seg"><button class="${d.mode === 'cloud' ? 'active' : ''}" data-act="mode" data-mode="cloud">${icon('cloud', 13)} Cloud</button><button class="${d.mode === 'builtin' ? 'active' : ''}" data-act="mode" data-mode="builtin">${icon('computer', 13)} This Mac</button><button class="${d.mode === 'remote' ? 'active' : ''}" data-act="mode" data-mode="remote">${icon('server', 13)} Self-hosted</button></div>
+        <div class="grow"><div class="t">Where agents connect</div><div class="d">${d.mode === 'cloud' ? 'Open Use Cloud — reachable from anywhere.' : d.mode === 'builtin' ? `This ${MACHINE()} is the server. Local agents only.` : 'A relay you host yourself.'}</div></div>
+        <div class="seg"><button class="${d.mode === 'cloud' ? 'active' : ''}" data-act="mode" data-mode="cloud">${icon('cloud', 13)} Cloud</button><button class="${d.mode === 'builtin' ? 'active' : ''}" data-act="mode" data-mode="builtin">${icon('computer', 13)} This ${MACHINE()}</button><button class="${d.mode === 'remote' ? 'active' : ''}" data-act="mode" data-mode="remote">${icon('server', 13)} Self-hosted</button></div>
       </div>
       ${
         d.mode === 'remote'
@@ -399,7 +403,7 @@ function settingsView() {
           ? `<div class="row"><div class="tile">${icon('shield')}</div><div class="grow"><div class="t">Private account</div><div class="d">Created automatically for your computers. Your owner key never leaves your devices.</div></div><span class="ok">${S.link.status === 'online' ? icon('check', 14) + ' Connected' : esc(S.link.error || 'Connecting…')}</span></div>
              <div class="row"><div class="tile">${icon('link')}</div><div class="grow"><div class="t">Join another account</div><div class="d">Paste the owner key from your other computer to share one list of computers and agents.</div></div><button class="btn sm" data-act="join-toggle">${ui.joining ? 'Cancel' : 'Join…'}</button></div>
              ${ui.joining ? `<div class="join"><input class="input mono" id="join-key" type="password" placeholder="ouk_…" /><button class="btn primary" data-act="join">Join</button></div>` : ''}`
-          : `<div class="row"><div class="tile">${icon('link')}</div><div class="grow"><div class="t">Let agents on other devices connect</div><div class="d">Listen on your network and Tailscale, not just this Mac</div></div><button class="tog ${s.shareOnNetwork ? 'on' : ''}" data-act="share"></button></div>`
+          : `<div class="row"><div class="tile">${icon('link')}</div><div class="grow"><div class="t">Let agents on other devices connect</div><div class="d">Listen on your network and Tailscale, not just this ${MACHINE()}</div></div><button class="tog ${s.shareOnNetwork ? 'on' : ''}" data-act="share"></button></div>`
       }
     </div>
 
@@ -487,7 +491,7 @@ function permStep() {
     </div>`;
   }).join('');
   return `<div class="ob-step" data-key="ob-1">
-    <h1>Let Open Use control this Mac</h1>
+    <h1>Let Open Use control this ${MACHINE()}</h1>
     <p class="lede">Click Allow on each. System Settings opens with a glowing Open Use tile beside it: <b>drag the icon from that tile into the list</b>, then turn its switch on.</p>
     <div class="perms">${rows}</div>
     <div class="ob-hint">${done === PERMS.length ? `<span class="ok">${icon('check', 14)} All set</span>` : `<span class="mock-row">${mark(18)}<span>Open Use</span><span class="mini-sw on"></span></span><span>This is what you’re looking for in System Settings.</span>`}</div>
@@ -505,7 +509,7 @@ function onboarding() {
   if (step === 0) {
     body = `<div class="ob-step center" data-key="ob-0">
       <div class="ob-mark">${mark(84)}</div>
-      <h1 class="big">Any agent can now<br/><em>use</em> your Mac.</h1>
+      <h1 class="big">Any agent can now<br/><em>use</em> your ${MACHINE()}.</h1>
       <p class="lede">Claude, Codex, Cursor, Devin or anything else. From the cloud, your terminal or your phone.</p>
       <div class="ob-icons">${AGENTS.slice(0, 12).map((a, i) => `<span style="animation-delay:${200 + i * 40}ms">${aico(a, 38)}</span>`).join('')}</div>
       <button class="btn primary lg" data-act="ob-next">Get started ${icon('chevronRight', 14)}</button>
@@ -566,7 +570,7 @@ function inviteCard() {
 function permBanner() {
   if (permsOk()) return '';
   const missing = PERMS.filter((p) => !S.permissions[p[1]]).map((p) => p[3]).join(' and ');
-  return `<div class="banner warn" data-key="perm-banner"><span class="ic">${icon('alert')}</span><div class="grow"><b>Agents can’t use this Mac yet.</b> Allow ${missing} first.</div><button class="btn sm primary" data-act="ob-perms">Allow…</button></div>`;
+  return `<div class="banner warn" data-key="perm-banner"><span class="ic">${icon('alert')}</span><div class="grow"><b>Agents can’t use this ${MACHINE()} yet.</b> Allow ${missing} first.</div><button class="btn sm primary" data-act="ob-perms">Allow…</button></div>`;
 }
 
 // ---------------- Render ----------------
@@ -718,8 +722,8 @@ root.addEventListener('click', async (e) => {
         return;
       }
       case 'copy-invite': return copy(invitePrompt(ui.invite), 'Prompt copied');
-      case 'ob-next': ui.ob = Math.min(2, ui.ob + 1); if (ui.obOpen && ui.ob === 2) { ui.obOpen = false; } render.force = true; return render();
-      case 'ob-back': ui.ob = Math.max(0, ui.ob - 1); render.force = true; return render();
+      case 'ob-next': ui.ob = Math.min(2, ui.ob + 1); if (ui.ob === 1 && isWin()) ui.ob = 2; if (ui.obOpen && ui.ob === 2) { ui.obOpen = false; } render.force = true; return render();
+      case 'ob-back': ui.ob = Math.max(0, ui.ob - 1); if (ui.ob === 1 && isWin()) ui.ob = 0; render.force = true; return render();
       case 'ob-finish': if (S.tokens.length && !S.enabled) { await window.ou.setEnabled(true); toast('Use is on', 'bolt'); } await window.ou.finishOnboarding(); S.onboarded = true; ui.obOpen = false; render.keepScroll = false; render.force = true; return render();
       case 'ob-perms': ui.obOpen = true; ui.ob = 1; render.force = true; return render();
       case 'ob-close': ui.obOpen = false; render.force = true; return render();
@@ -763,7 +767,7 @@ root.addEventListener('click', async (e) => {
       case 'mode': {
         const mode = el.dataset.mode;
         ui.serverDraft = { ...(ui.serverDraft || { url: S.server.url || '' }), mode };
-        if (mode !== 'remote' && S.server.mode !== mode) { await window.ou.setServer({ mode }); ui.serverDraft = null; toast(mode === 'cloud' ? 'Using Open Use Cloud' : 'Using this Mac only', mode === 'cloud' ? 'cloud' : 'computer'); }
+        if (mode !== 'remote' && S.server.mode !== mode) { await window.ou.setServer({ mode }); ui.serverDraft = null; toast(mode === 'cloud' ? 'Using Open Use Cloud' : `Using this ${MACHINE()} only`, mode === 'cloud' ? 'cloud' : 'computer'); }
         render.force = true;
         return render();
       }
@@ -820,6 +824,7 @@ window.ou.onState((s) => {
   if (knownTokens) for (const t of s.tokens || []) if (!knownTokens.has(t.id) && t.via === 'invite') toast(`${t.name} connected itself`, 'check');
   if (!s.server?.error) knownTokens = ids;
   S = s;
+  document.body.classList.toggle('win', s.platform === 'win32');
   render();
 });
 window.ou.onLocalActivity(() => {});
@@ -828,6 +833,6 @@ window.ou.onPermGranted((names) => {
   toast(`${names.join(' and ')} allowed`, 'check');
   if (ui.obOpen && S && permsOk()) setTimeout(() => { ui.obOpen = false; render.force = true; render(); }, 1400);
 });
-window.ou.state().then((s) => { S = s; render.keepScroll = false; render(); });
+window.ou.state().then((s) => { S = s; document.body.classList.toggle('win', s.platform === 'win32'); render.keepScroll = false; render(); });
 setInterval(() => { if (S && !ui.modal) render(); }, 15000); // refresh relative times (patched in place)
 // Start onboarding where it makes sense: skip the welcome if permissions are already there.

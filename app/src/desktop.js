@@ -11,6 +11,7 @@ const path = require('path');
 const readline = require('readline');
 const { screen, nativeImage } = require('electron');
 
+const IS_WIN = process.platform === 'win32';
 const MAX_WIDTH = 1568;
 // Model clients shrink images above ~1.15 megapixels, which blurs small text and skews
 // coordinates. Staying under it means the agent sees exactly what we send.
@@ -81,11 +82,28 @@ class Desktop {
   toGlobal(x, y, display = 1) {
     const d = this.displays()[display - 1] || this.displays()[0];
     const f = this.frames.get(display) || { scale: 1 };
-    return { x: d.x + Number(x) / f.scale, y: d.y + Number(y) / f.scale };
+    const p = { x: d.x + Number(x) / f.scale, y: d.y + Number(y) / f.scale };
+    return p;
+  }
+
+  // The Windows helper works in physical pixels; Electron works in DIPs.
+  toNative(p) {
+    if (!IS_WIN) return p;
+    const q = screen.dipToScreenPoint({ x: Math.round(p.x), y: Math.round(p.y) });
+    return { ...p, x: q.x, y: q.y };
   }
 
   async capture(display) {
     const file = path.join(os.tmpdir(), `open-use-shot-${process.pid}-${Date.now()}.png`);
+    if (IS_WIN) {
+      const d = this.displays()[display - 1];
+      const r = screen.dipToScreenRect(null, { x: d.x, y: d.y, width: d.width, height: d.height });
+      await this.send('capture', { x: r.x, y: r.y, width: r.width, height: r.height, file });
+      const img = nativeImage.createFromPath(file);
+      fs.rm(file, () => {});
+      if (img.isEmpty()) throw new Error('Screenshot failed.');
+      return img;
+    }
     await new Promise((resolve, reject) =>
       execFile('/usr/sbin/screencapture', ['-x', '-C', '-t', 'png', '-D', String(display), file], (err) => (err ? reject(err) : resolve()))
     );
@@ -185,13 +203,14 @@ class Desktop {
         const p = this.toGlobal(args.x, args.y, display);
         this.onPointer({ kind: 'click', ...p });
         if (this.ownCursor) await sleep(380); // let the drawn cursor arrive first
-        await this.send('click', { x: p.x, y: p.y, button: args.button || 'left', clicks: args.clicks || 1, modifiers: args.modifiers || [], restore: this.ownCursor });
+        const n = this.toNative(p);
+        await this.send('click', { x: n.x, y: n.y, button: args.button || 'left', clicks: args.clicks || 1, modifiers: args.modifiers || [], restore: this.ownCursor });
         return after(`Clicked ${args.button || 'left'}${(args.clicks || 1) > 1 ? ` ×${args.clicks}` : ''} at (${args.x}, ${args.y}).`, { point: p });
       }
       case 'move_mouse': {
         const p = this.toGlobal(args.x, args.y, display);
         this.onPointer({ kind: 'move', ...p });
-        await this.send('move', p);
+        await this.send('move', this.toNative(p));
         return after(`Pointer at (${args.x}, ${args.y}).`, { point: p });
       }
       case 'drag': {
@@ -199,7 +218,8 @@ class Desktop {
         const b = this.toGlobal(args.to_x, args.to_y, display);
         this.onPointer({ kind: 'drag', ...a, toX: b.x, toY: b.y });
         if (this.ownCursor) await sleep(300);
-        await this.send('drag', { fromX: a.x, fromY: a.y, toX: b.x, toY: b.y, restore: this.ownCursor });
+        const na = this.toNative(a), nb = this.toNative(b);
+        await this.send('drag', { fromX: na.x, fromY: na.y, toX: nb.x, toY: nb.y, restore: this.ownCursor });
         return after(`Dragged from (${args.from_x}, ${args.from_y}) to (${args.to_x}, ${args.to_y}).`, { point: b });
       }
       case 'scroll': {
@@ -210,6 +230,7 @@ class Desktop {
           req.restore = this.ownCursor;
           if (this.ownCursor) await sleep(300);
         }
+        if (req.x !== undefined) Object.assign(req, this.toNative({ x: req.x, y: req.y }));
         await this.send('scroll', req);
         return after(`Scrolled dy=${req.dy} dx=${req.dx}.`);
       }
@@ -224,6 +245,11 @@ class Desktop {
       case 'open_app': {
         const argv = args.target ? (args.name ? ['-a', args.name, args.target] : [args.target]) : ['-a', String(args.name || '')];
         if (!args.target && !args.name) throw new Error('Pass name or target.');
+        if (IS_WIN) {
+          await this.send('open', { name: String(args.name || ''), target: String(args.target || '') });
+          await sleep(1200);
+          return after(`Opened ${args.name || args.target}.`);
+        }
         await new Promise((resolve, reject) =>
           execFile('/usr/bin/open', argv, (err, _o, stderr) => (err ? reject(new Error(stderr.trim() || err.message)) : resolve()))
         );
@@ -233,7 +259,8 @@ class Desktop {
       case 'list_windows': {
         // Each window with the display it's on and its bounds in that display's screenshot
         // coordinates, so windows on a second monitor are directly clickable with display: N.
-        const { windows } = await this.send('windows');
+        let { windows } = await this.send('windows');
+        if (IS_WIN) windows = windows.map((w) => ({ ...w, ...screen.screenToDipRect(null, { x: w.x, y: w.y, width: w.width, height: w.height }) }));
         const ds = this.displays();
         const rows = windows.map((w) => {
           const cx = w.x + w.width / 2, cy = w.y + w.height / 2;

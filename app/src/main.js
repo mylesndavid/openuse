@@ -12,23 +12,29 @@ const { Link } = require('./link');
 const { AgentDesktop } = require('./agentdesktop');
 
 app.setName('Open Use');
+const IS_WIN = process.platform === 'win32';
+if (IS_WIN) app.setAppUserModelId('dev.openuse.app');
 if (!app.requestSingleInstanceLock()) app.quit();
 
 const DEV = !app.isPackaged;
-const RES = DEV ? path.join(__dirname, '..', 'build') : process.resourcesPath;
-const HELPER = path.join(RES, 'ou-input');
-const AD_BIN = path.join(RES, 'agent-desktop', 'agent-desktop');
+const RES = DEV ? path.join(__dirname, '..', 'build', IS_WIN ? 'win' : '') : process.resourcesPath;
+const HELPER = path.join(RES, IS_WIN ? 'ou-input.exe' : 'ou-input');
+const AD_BIN = path.join(RES, 'agent-desktop', IS_WIN ? 'agent-desktop.exe' : 'agent-desktop');
 const ASSETS = path.join(__dirname, 'assets');
-const KILL_SHORTCUT = 'CommandOrControl+Shift+Escape';
+// Ctrl+Shift+Esc is Task Manager on Windows, so the stop shortcut there is Ctrl+Alt+Esc.
+const KILL_SHORTCUT = IS_WIN ? 'Control+Alt+Escape' : 'CommandOrControl+Shift+Escape';
+const KILL_LABEL = IS_WIN ? 'Ctrl+Alt+Esc' : '⌘⇧esc';
+const MACHINE = IS_WIN ? 'PC' : 'Mac';
 const CLOUD_URL = process.env.OPEN_USE_CLOUD || 'https://openuse.sh';
 
 // ---------------- Config ----------------
 const CONFIG_FILE = path.join(app.getPath('userData'), 'config.json');
 function computerName() {
+  if (IS_WIN) return process.env.COMPUTERNAME ? process.env.COMPUTERNAME.charAt(0) + process.env.COMPUTERNAME.slice(1).toLowerCase() : os.hostname();
   try { return require('child_process').execFileSync('/usr/sbin/scutil', ['--get', 'ComputerName']).toString().trim(); } catch { return os.hostname().replace(/\.local$/, '').replace(/-/g, ' '); }
 }
 const defaults = () => ({
-  deviceId: 'mac_' + crypto.randomBytes(6).toString('hex'),
+  deviceId: (IS_WIN ? 'pc_' : 'mac_') + crypto.randomBytes(6).toString('hex'),
   deviceName: computerName(),
   enabled: false,
   enabledUntil: null,
@@ -75,7 +81,7 @@ const link = new Link({
     id: config.deviceId,
     name: config.deviceName,
     model: macModel(),
-    os: `macOS ${os.release()}`,
+    os: IS_WIN ? `Windows ${os.release()}` : `macOS ${os.release()}`,
     capabilities: Object.entries(config.capabilities).filter(([, v]) => v).map(([k]) => k),
     displays: desktop.displays().map((d) => ({ index: d.index, width: d.width, height: d.height })),
   }),
@@ -93,7 +99,7 @@ link.on('wants-use', ({ agent }) => {
   waitingAgent = { name, at: Date.now() }; pushState();
   if (Date.now() - (askedAt.get(name) || 0) < 60_000 || !Notification.isSupported()) return;
   askedAt.set(name, Date.now());
-  const n = new Notification({ title: `${name} wants to use this Mac`, body: 'Use is off, so it’s waiting. Turn it on to let it work.', actions: [{ type: 'button', text: 'Turn on' }], closeButtonText: 'Not now' });
+  const n = new Notification({ title: `${name} wants to use this ${MACHINE}`, body: 'Use is off, so it’s waiting. Turn it on to let it work.', actions: [{ type: 'button', text: 'Turn on' }], closeButtonText: 'Not now' });
   n.on('action', () => setEnabled(true));
   n.on('click', () => openWindow());
   n.show();
@@ -183,7 +189,7 @@ async function runCall(msg) {
   try {
     if (scope === 'desktop' && !/^(desktop_(status|version|skills_|session_|list_apps)|list_windows)/.test(msg.tool)) {
       const sess = await desktop.send('session').catch(() => null);
-      if (sess && sess.locked) throw new Error(`${config.deviceName}'s screen is locked, so macOS hides its apps and screenshots are black. Ask the owner to unlock it. Browser tools still work while it's locked.`);
+      if (sess && sess.locked) throw new Error(`${config.deviceName}'s screen is locked, so ${IS_WIN ? 'Windows' : 'macOS'} hides its apps and screenshots are black. Ask the owner to unlock it. Browser tools still work while it's locked.`);
     }
     if (ax) {
       const r = await agentDesktop.call(msg.tool, msg.args || {});
@@ -479,8 +485,9 @@ function createWindow() {
     minWidth: 880,
     minHeight: 600,
     title: 'Open Use',
-    titleBarStyle: 'hiddenInset',
-    trafficLightPosition: { x: 18, y: 18 },
+    ...(IS_WIN
+      ? { titleBarStyle: 'hidden', titleBarOverlay: { color: '#07080b', symbolColor: '#c8ccd4', height: 40 } }
+      : { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 18, y: 18 } }),
     backgroundColor: '#07080b',
     show: false,
     icon: path.join(ASSETS, 'icon.png'),
@@ -593,7 +600,8 @@ async function snapshotState() {
     tokens,
     activity: activity.slice().reverse(),
     lastShot,
-    shortcut: '⌘⇧esc',
+    shortcut: KILL_LABEL,
+    platform: process.platform,
     onboarded: !!config.onboarded,
     waitingAgent: waitingAgent && Date.now() - waitingAgent.at < 10 * 60_000 ? waitingAgent : null,
     ownCursor: config.ownCursor !== false,
@@ -640,6 +648,7 @@ function mcpUrls() {
 let modelCache = null;
 function macModel() {
   if (modelCache) return modelCache;
+  if (IS_WIN) return (modelCache = 'Windows PC');
   let m = '';
   try { m = require('child_process').execFileSync('/usr/sbin/sysctl', ['-n', 'hw.model']).toString().trim(); } catch {}
   let name = '';
@@ -677,6 +686,7 @@ function oneShot(op, args = {}, ms = 4000) {
   });
 }
 async function refreshAutomation(prompt = false) {
+  if (IS_WIN) { permissions = { ...permissions, automation: true }; return; }
   if (autoBusy) return;
   autoBusy = true;
   try {
@@ -685,6 +695,8 @@ async function refreshAutomation(prompt = false) {
   } catch {} finally { autoBusy = false; }
 }
 async function refreshPermissions(opts) {
+  // Windows has no privacy prompts for input or screen capture.
+  if (IS_WIN) return (permissions = { accessibility: true, screenRecording: true, automation: true, appManagement: true });
   try {
     const r = opts ? await desktop.permissions(opts) : await freshStatus();
     permissions = { ...permissions, accessibility: !!r.accessibility, screenRecording: !!r.screenRecording, appManagement: !!config.appManagement };
@@ -739,7 +751,7 @@ const agoText = (t) => {
 function menuItems({ forTray }) {
   const on = config.enabled;
   const until = on && config.enabledUntil ? ` until ${new Date(config.enabledUntil).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}` : '';
-  const conn = link.status === 'online' ? (config.server.mode === 'cloud' ? 'Connected to openuse.sh' : config.server.mode === 'builtin' ? 'This Mac only' : 'Connected to your server') : (link.error || 'Connecting…');
+  const conn = link.status === 'online' ? (config.server.mode === 'cloud' ? 'Connected to openuse.sh' : config.server.mode === 'builtin' ? `This ${MACHINE} only` : 'Connected to your server') : (link.error || 'Connecting…');
   const tokens = (lastGood.tokens || []).slice().sort((a, b) => (b.lastUsedAt || 0) - (a.lastUsedAt || 0));
   const last = (lastGood.activity || []).filter((a) => a.computerId === config.deviceId).slice(-1)[0];
   const perms = !permissions.accessibility || !permissions.screenRecording;
@@ -783,7 +795,7 @@ function updateTray() {
     tray.setContextMenu(Menu.buildFromTemplate(menuItems({ forTray: true })));
   }
   Menu.setApplicationMenu(Menu.buildFromTemplate([
-    { role: 'appMenu' },
+    IS_WIN ? { label: 'File', submenu: [{ label: 'Settings', click: () => openWindow('settings') }, { type: 'separator' }, { label: 'Quit Open Use', click: () => { app.isQuitting = true; app.quit(); } }] } : { role: 'appMenu' },
     { role: 'editMenu' },
     { label: 'Use', submenu: menuItems({ forTray: false }) },
     { label: 'View', submenu: [
@@ -793,10 +805,15 @@ function updateTray() {
       { label: 'Settings', accelerator: 'CmdOrCtrl+,', click: () => openWindow('settings') },
       { type: 'separator' }, { role: 'reload' }, { role: 'toggleDevTools', visible: DEV },
     ] },
-    { role: 'windowMenu' },
+    ...(IS_WIN ? [] : [{ role: 'windowMenu' }]),
   ]));
 }
 function trayIcon(on) {
+  if (IS_WIN) {
+    // Windows trays don't recolour template images; use the full-colour app icon.
+    const f = path.join(ASSETS, on ? 'icon.png' : 'iconOff.png');
+    return fs.existsSync(f) ? nativeImage.createFromPath(f).resize({ width: 32, height: 32, quality: 'best' }) : nativeImage.createEmpty();
+  }
   const file = path.join(ASSETS, on ? 'trayOnTemplate.png' : 'trayTemplate.png');
   const img = fs.existsSync(file) ? nativeImage.createFromPath(file) : nativeImage.createEmpty();
   img.setTemplateImage(true);
@@ -912,10 +929,11 @@ app.whenReady().then(async () => {
   updateDockIcon();
   for (const ev of ['display-added', 'display-removed', 'display-metrics-changed']) screen.on(ev, () => createOverlay());
   tray = new Tray(trayIcon(config.enabled));
+  if (IS_WIN) tray.on('click', () => openWindow());
   updateTray();
 
   globalShortcut.register(KILL_SHORTCUT, () => {
-    if (config.enabled) setEnabled(false, { reason: `Turned off with ${'⌘⇧esc'}. Agents can't control this Mac.` });
+    if (config.enabled) setEnabled(false, { reason: `Turned off with ${KILL_LABEL}. Agents can't control this ${MACHINE}.` });
   });
 
   if (config.enabledUntil) {

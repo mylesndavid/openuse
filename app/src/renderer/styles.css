@@ -342,3 +342,9 @@ h2 .aside button:hover { color: var(--text); background: var(--hover); }
 
 .quick { gap: 8px; }
 .quick.done { background: #1d8a52; box-shadow: inset 0 1px 0 rgba(255,255,255,.2), 0 0 0 1px rgba(80,220,140,.5), 0 8px 24px -8px rgba(40,200,120,.7); }
+
+/* ---------------- Windows: title bar buttons sit top right, no traffic lights top left ---------------- */
+body.win .topbar { padding-right: 150px; }
+body.win .app.collapsed .topbar { padding-left: 20px; }
+body.win .ob-x { right: 150px; top: 6px; }
+body.win .ob-drag { height: 40px; }

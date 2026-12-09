@@ -69,6 +69,12 @@ class Browser {
       try {
         ctx = await chromium.launchPersistentContext(this.profileDir, { ...opts, channel: 'chrome' });
       } catch (err) {
+        // Every Windows PC has Edge, so it's the fallback there.
+        if (process.platform === 'win32') {
+          try { ctx = await chromium.launchPersistentContext(this.profileDir, { ...opts, channel: 'msedge' }); } catch {}
+        }
+      }
+      if (!ctx) {
         const fallback = ['/Applications/Chromium.app/Contents/MacOS/Chromium', '/Applications/Brave Browser.app/Contents/MacOS/Brave Browser', '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge'].find((p) => fs.existsSync(p));
         if (!fallback) throw new Error('Open Use needs Google Chrome (or Chromium, Brave, Edge) installed for browser control.');
         ctx = await chromium.launchPersistentContext(this.profileDir, { ...opts, executablePath: fallback });

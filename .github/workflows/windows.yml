@@ -1,0 +1,126 @@
+name: Windows build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [windows]
+    paths: ['app/**', 'server/**', '.github/workflows/windows.yml']
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - name: Build the input helper
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force build/win | Out-Null
+          $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+          & $csc /nologo /optimize /target:exe /platform:x64 /r:System.Web.Extensions.dll /r:System.Drawing.dll /out:build/win/ou-input.exe native/ou-input-win.cs
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Fetch agent-desktop (pinned, checksummed)
+        run: |
+          set -e
+          VERSION=1.4.0
+          SHA=0a07be6eb122c0a27e3a21e559fe060feedf78178facb98ea8d55db7d2a9f8ff
+          T=$(mktemp -d)
+          (cd "$T" && npm pack agent-desktop@$VERSION --silent >/dev/null && tar xzf agent-desktop-$VERSION.tgz)
+          [ "$(sha256sum "$T/package/bin/agent-desktop-win32-x64.exe" | cut -d' ' -f1)" = "$SHA" ] || { echo "agent-desktop checksum mismatch"; exit 1; }
+          mkdir -p build/win/agent-desktop
+          cp "$T/package/bin/agent-desktop-win32-x64.exe" build/win/agent-desktop/agent-desktop.exe
+          curl -fsSL https://raw.githubusercontent.com/vercel-labs/agent-desktop/main/LICENSE -o build/win/agent-desktop/LICENSE || true
+
+      - name: Copy the relay
+        run: mkdir -p src/relay && cp ../server/src/*.js src/relay/
+
+      - name: Test the input helper
+        shell: pwsh
+        working-directory: app
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force test-out | Out-Null
+          $shot = (Resolve-Path test-out).Path + '\helper-capture.png'
+          Start-Process notepad
+          Start-Sleep 3
+          $reqs = @(
+            '{"id":1,"op":"status"}',
+            '{"id":2,"op":"cursor"}',
+            '{"id":3,"op":"move","x":200,"y":200}',
+            '{"id":4,"op":"cursor"}',
+            ('{"id":5,"op":"capture","x":0,"y":0,"width":800,"height":600,"file":' + (ConvertTo-Json $shot) + '}'),
+            '{"id":6,"op":"windows"}',
+            '{"id":7,"op":"frontmost"}',
+            '{"id":8,"op":"type","text":"hello from openuse"}',
+            '{"id":9,"op":"keys","keys":"ctrl+a ctrl+c"}',
+            '{"id":10,"op":"keys","keys":"nosuchkey"}',
+            '{"id":11,"op":"session"}',
+            '{"id":12,"op":"activity"}',
+            '{"id":13,"op":"scroll","dy":3}'
+          )
+          $out = ($reqs -join "`n") | & build/win/ou-input.exe
+          $out | ForEach-Object { Write-Host $_ }
+          $lines = $out | ForEach-Object { $_ | ConvertFrom-Json }
+          function Get-Reply($id) { $lines | Where-Object { $_.id -eq $id } }
+          if (-not (Get-Reply 1).ok) { throw 'status failed' }
+          $c = Get-Reply 4
+          if ([math]::Abs($c.x - 200) -gt 2 -or [math]::Abs($c.y - 200) -gt 2) { throw "move landed at $($c.x),$($c.y)" }
+          if (-not (Get-Reply 5).ok -or (Get-Item $shot).Length -lt 2000) { throw 'capture failed' }
+          if ((Get-Reply 10).ok) { throw 'unknown key should fail' }
+          $clip = Get-Clipboard
+          Write-Host "clipboard: $clip"
+          if ($clip -ne 'hello from openuse') { throw "typing or shortcuts failed, clipboard was '$clip'" }
+          Write-Host "front: $((Get-Reply 7).app)"
+          Write-Host "windows: $(((Get-Reply 6).windows | ForEach-Object { $_.app + ' / ' + $_.title }) -join '; ')"
+          Stop-Process -Name notepad -Force -ErrorAction SilentlyContinue
+
+      - name: Build the installer
+        run: npx electron-builder --win --publish never
+
+      - name: Install and launch it
+        shell: pwsh
+        working-directory: app
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Start-Process -Wait dist/openuse-windows.exe -ArgumentList '/S'
+          $exe = (Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter 'Open Use.exe' | Select-Object -First 1).FullName
+          if (-not $exe) { throw 'installed app not found' }
+          Write-Host "installed at $exe"
+          $dir = (Resolve-Path test-out).Path
+          # Offline relay so the test never creates a real cloud account.
+          $env:OPEN_USE_CLOUD = 'http://127.0.0.1:9'
+          $env:OPEN_USE_CAPTURE = "$dir#computer,ob0,ob2,settings,overlay"
+          $env:OPEN_USE_CAPTURE_DELAY = '6000'
+          $env:OPEN_USE_EVAL = 'window.ou.testDesktop()'
+          $env:OPEN_USE_MENU = '1'
+          $p = Start-Process $exe -PassThru
+          if (-not $p.WaitForExit(90000)) { Stop-Process $p -Force; throw 'app did not finish the capture run' }
+          Get-ChildItem $dir
+          if (-not (Test-Path "$dir\computer.png")) { throw 'UI capture missing' }
+          $eval = Get-Content "$dir\eval.json" -Raw
+          if ($eval -notmatch 'data:image/png;base64,') { throw "desktop screenshot through the app failed: $($eval.Substring(0, [math]::Min(300, $eval.Length)))" }
+          $b64 = ($eval | ConvertFrom-Json) -replace '^data:image/png;base64,', ''
+          [IO.File]::WriteAllBytes("$dir\app-desktop-shot.png", [Convert]::FromBase64String($b64))
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: openuse-windows
+          path: |
+            app/dist/openuse-windows.exe
+            app/dist/latest.yml
+            app/test-out/
