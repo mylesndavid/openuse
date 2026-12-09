@@ -1,5 +1,5 @@
 import React from 'react';
-import { AbsoluteFill, Sequence, useCurrentFrame, interpolate, spring, Easing } from 'remotion';
+import { AbsoluteFill, Sequence, useCurrentFrame, interpolate, spring, Easing, delayRender, continueRender } from 'remotion';
 import { loadFont } from '@remotion/google-fonts/Geist';
 import { loadFont as loadMono } from '@remotion/google-fonts/GeistMono';
 import { P } from './icons.js';
@@ -398,7 +398,7 @@ const EndScene = () => {
   return (
     <AbsoluteFill style={{ alignItems: 'center', justifyContent: 'center', flexDirection: 'column', gap: 44 }}>
       <div style={{ transform: `scale(${0.8 + 0.2 * sp(f, 0)})`, opacity: sp(f, 0) }}><Switch on={Math.min(1, Math.max(0, on))} w={260} h={142} /></div>
-      <div style={{ font: `600 140px/1 ${SANS}`, letterSpacing: '-0.05em', color: C.text, opacity: word, transform: `translateY(${(1 - word) * 30}px)`, filter: `blur(${(1 - word) * 10}px)` }}>Open Use</div>
+      <div style={{ font: `600 140px/1 ${SANS}`, letterSpacing: '-0.05em', color: C.text, opacity: word, transform: `translateY(${(1 - word) * 30}px)`, filter: `blur(${(1 - word) * 10}px)` }}>openuse</div>
       <div style={{ font: `500 32px ${MONO}`, letterSpacing: '.04em', color: C.mute, opacity: sub }}>openuse.sh</div>
     </AbsoluteFill>
   );
@@ -439,8 +439,8 @@ const AppWin = ({ children, bg = '#fff', dark, title }) => (
   </div>
 );
 
-const ChatGPTUI = ({ f }) => {
-  const sent = f > 18, t = typedOf(f);
+const ChatGPTUI = ({ f, refuse }) => {
+  const sent = refuse ? true : f > 18, t = typedOf(f);
   const side = ['New chat', 'Search chats', 'Images', 'Codex', 'GPTs'];
   return (
     <AppWin bg="#fff">
@@ -459,8 +459,8 @@ const ChatGPTUI = ({ f }) => {
         ) : (
           <div style={{ position: 'absolute', left: 170, right: 170, top: 110 }}>
             <div style={{ marginLeft: 'auto', width: 'fit-content', maxWidth: 560, padding: '12px 18px', borderRadius: 22, background: '#f4f4f4', font: `400 19px/1.45 ${APPLE}`, color: '#0d0d0d' }}>{PROMPT}</div>
-            <div style={{ marginTop: 34, font: `400 19px/1.6 ${APPLE}`, color: '#0d0d0d', opacity: sp(f, 20) }}>On it. I’ll do this on your Mac.</div>
-            <div style={{ marginTop: 16 }}><UseRow f={f} at={22} /></div>
+            <div style={{ marginTop: 34, font: `400 19px/1.6 ${APPLE}`, color: '#0d0d0d', opacity: refuse ? 1 : sp(f, 20) }}>{refuse ? <Say t={refuse} /> : 'On it. I’ll do this on your Mac.'}</div>
+            {!refuse && <div style={{ marginTop: 16 }}><UseRow f={f} at={22} /></div>}
           </div>
         )}
         <div style={{ position: 'absolute', left: '50%', transform: 'translateX(-50%)', top: sent ? 740 : 400, width: 760, height: 60, borderRadius: 30, background: '#fff', boxShadow: '0 0 0 1px #e5e5e5, 0 8px 24px rgba(0,0,0,.06)', display: 'flex', alignItems: 'center', padding: '0 12px 0 20px', gap: 14, font: `400 18px ${APPLE}` }}>
@@ -473,8 +473,8 @@ const ChatGPTUI = ({ f }) => {
   );
 };
 
-const ClaudeUI = ({ f }) => {
-  const sent = f > 18, t = typedOf(f);
+const ClaudeUI = ({ f, refuse }) => {
+  const sent = refuse ? true : f > 18, t = typedOf(f);
   const SERIF = 'Georgia, "Times New Roman", serif';
   return (
     <AppWin bg="#faf9f5">
@@ -488,11 +488,11 @@ const ClaudeUI = ({ f }) => {
       ) : (
         <div style={{ position: 'absolute', left: 330, right: 330, top: 90 }}>
           <div style={{ width: 'fit-content', maxWidth: 620, padding: '12px 18px', borderRadius: 14, background: '#f0eee6', font: `400 19px/1.45 ${APPLE}`, color: '#141413' }}>{PROMPT}</div>
-          <div style={{ marginTop: 30, display: 'flex', gap: 14, opacity: sp(f, 20) }}>
+          <div style={{ marginTop: 30, display: 'flex', gap: 14, opacity: refuse ? 1 : sp(f, 20) }}>
             <Logo name="claude" size={26} color="#D97757" />
-            <div style={{ font: `400 21px/1.6 ${SERIF}`, color: '#141413' }}>I’ll book it in your browser, then message Sam.</div>
+            <div style={{ font: `400 21px/1.6 ${SERIF}`, color: '#141413' }}>{refuse ? <Say t={refuse} /> : 'I’ll book it in your browser, then message Sam.'}</div>
           </div>
-          <div style={{ marginTop: 18, marginLeft: 40 }}><UseRow f={f} at={22} accent="#c96442" /></div>
+          {!refuse && <div style={{ marginTop: 18, marginLeft: 40 }}><UseRow f={f} at={22} accent="#c96442" /></div>}
         </div>
       )}
       <div style={{ position: 'absolute', left: '50%', marginLeft: 36, transform: 'translateX(-50%)', top: sent ? 690 : 360, width: 720, height: 128, borderRadius: 20, background: '#fff', boxShadow: '0 0 0 1px #e3e1d7, 0 6px 20px rgba(60,50,20,.06)', padding: '20px 22px', font: `400 18px ${APPLE}` }}>
@@ -504,8 +504,8 @@ const ClaudeUI = ({ f }) => {
   );
 };
 
-const DevinUI = ({ f }) => {
-  const sent = f > 18, t = typedOf(f);
+const DevinUI = ({ f, refuse }) => {
+  const sent = refuse ? true : f > 18, t = typedOf(f);
   const I = '"Inter", ' + APPLE;
   return (
     <AppWin bg="#fafafa">
@@ -524,11 +524,11 @@ const DevinUI = ({ f }) => {
       <div style={{ position: 'absolute', left: 440, right: 60, top: 120 }}>
         {sent && <>
           <div style={{ marginLeft: 'auto', width: 'fit-content', maxWidth: 560, padding: '10px 16px', borderRadius: 14, background: '#efefef', font: `400 18px/1.45 ${I}`, color: '#111' }}>{PROMPT}</div>
-          <div style={{ marginTop: 26, display: 'flex', gap: 14, opacity: sp(f, 20) }}>
+          <div style={{ marginTop: 26, display: 'flex', gap: 14, opacity: refuse ? 1 : sp(f, 20) }}>
             <div style={{ width: 34, height: 34, borderRadius: 9, background: '#111', display: 'grid', placeItems: 'center' }}><SvgHtml html={DEVIN_MARK} size={20} color="#fff" /></div>
             <div><div style={{ font: `500 16px ${I}`, color: '#111' }}>Devin <span style={{ color: '#999', fontWeight: 400 }}>8:05 PM</span></div>
-              <div style={{ font: `400 18px/1.55 ${I}`, color: '#111', marginTop: 4 }}>Starting on Alex’s MacBook Pro. I’ll book it in the browser, then use Messages.</div>
-              <div style={{ marginTop: 14 }}><UseRow f={f} at={22} font={I} /></div></div>
+              <div style={{ font: `400 18px/1.55 ${I}`, color: '#111', marginTop: 4 }}>{refuse ? <Say t={refuse} /> : 'Starting on Alex’s MacBook Pro. I’ll book it in the browser, then use Messages.'}</div>
+              {!refuse && <div style={{ marginTop: 14 }}><UseRow f={f} at={22} font={I} /></div>}</div>
           </div>
         </>}
       </div>
@@ -540,8 +540,8 @@ const DevinUI = ({ f }) => {
   );
 };
 
-const CapyUI = ({ f }) => {
-  const sent = f > 18, t = typedOf(f);
+const CapyUI = ({ f, refuse }) => {
+  const sent = refuse ? true : f > 18, t = typedOf(f);
   return (
     <AppWin bg="#f7f7f7">
       <div style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: 250, padding: '56px 14px', font: `400 15px ${APPLE}`, color: '#222' }}>
@@ -554,9 +554,9 @@ const CapyUI = ({ f }) => {
         <div style={{ position: 'absolute', left: 40, right: 40, top: 50 }}>
           {sent && <>
             <div style={{ marginLeft: 'auto', width: 'fit-content', maxWidth: 480, padding: '14px 18px', borderRadius: 14, background: '#f0f0f0', font: `400 19px/1.5 ${APPLE}`, color: '#111' }}>{PROMPT}</div>
-            <div style={{ textAlign: 'center', margin: '24px 0', color: '#888', font: `400 16px ${APPLE}`, opacity: sp(f, 19) }}>Worked for 2s</div>
-            <div style={{ font: `400 19px/1.6 ${APPLE}`, color: '#111', opacity: sp(f, 20) }}>Booking <span style={{ color: '#3a5bd9' }}>Bellwether</span> on Alex’s MacBook Pro, then texting <span style={{ color: '#3a5bd9' }}>Sam</span>.</div>
-            <div style={{ marginTop: 16 }}><UseRow f={f} at={22} accent="#3a5bd9" /></div>
+            <div style={{ textAlign: 'center', margin: '24px 0', color: '#888', font: `400 16px ${APPLE}`, opacity: refuse ? 1 : sp(f, 19) }}>Worked for 2s</div>
+            <div style={{ font: `400 19px/1.6 ${APPLE}`, color: '#111', opacity: refuse ? 1 : sp(f, 20) }}>{refuse ? <Say t={refuse} /> : <>Booking <span style={{ color: '#3a5bd9' }}>Bellwether</span> on Alex’s MacBook Pro, then texting <span style={{ color: '#3a5bd9' }}>Sam</span>.</>}</div>
+            {!refuse && <div style={{ marginTop: 16 }}><UseRow f={f} at={22} accent="#3a5bd9" /></div>}
           </>}
         </div>
         <div style={{ position: 'absolute', left: 30, right: 30, bottom: 60, height: 116, borderRadius: 14, background: '#fff', boxShadow: '0 0 0 1px #e2e2e2, 0 4px 14px rgba(0,0,0,.05)', padding: '18px 20px', font: `400 18px ${APPLE}` }}>
@@ -566,7 +566,7 @@ const CapyUI = ({ f }) => {
         </div>
         <div style={{ position: 'absolute', left: 40, bottom: 22, font: `400 15px ${APPLE}`, color: '#555' }}>☁ Cloud <span style={{ color: '#2fa84f' }}>●</span></div>
       </div>
-      <div style={{ position: 'absolute', left: 990, right: 20, top: 56, font: `400 16px ${APPLE}`, color: '#222' }}>
+      <div style={{ position: 'absolute', left: 990, right: 20, top: 56, display: refuse ? 'none' : 'block', font: `400 16px ${APPLE}`, color: '#222' }}>
         {[['Needs you', 1, ['Confirm table for Friday']], ['In progress', 2, ['Book Bellwether · 7pm', 'Text Sam the details']]].map(([h, n, items]) => (
           <div key={h} style={{ marginBottom: 18 }}><div style={{ padding: '8px 12px', borderRadius: 8, background: '#ededed', fontWeight: 500 }}>{h} <span style={{ color: '#999' }}>{n}</span></div>
             {items.map((x) => <div key={x} style={{ padding: '10px 12px' }}>◔ {x}<div style={{ color: '#999', fontSize: 14 }}>on Alex’s MacBook Pro</div></div>)}</div>
@@ -576,8 +576,8 @@ const CapyUI = ({ f }) => {
   );
 };
 
-const CodexUI = ({ f }) => {
-  const sent = f > 18, t = typedOf(f);
+const CodexUI = ({ f, refuse }) => {
+  const sent = refuse ? true : f > 18, t = typedOf(f);
   return (
     <AppWin bg="#181818" dark>
       <div style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: 260, background: '#1f1f1f', borderRight: '1px solid #2b2b2b', padding: '60px 14px', font: `400 15px ${APPLE}`, color: '#cfcfcf' }}>
@@ -590,8 +590,8 @@ const CodexUI = ({ f }) => {
         {!sent ? <div style={{ position: 'absolute', left: 0, right: 0, top: 300, textAlign: 'center', font: `400 34px ${APPLE}`, color: '#f2f2f2' }}>What should we build?</div> : (
           <div style={{ position: 'absolute', left: 160, right: 160, top: 110 }}>
             <div style={{ marginLeft: 'auto', width: 'fit-content', maxWidth: 560, padding: '12px 18px', borderRadius: 18, background: '#2a2a2a', font: `400 19px/1.45 ${APPLE}`, color: '#f2f2f2' }}>{PROMPT}</div>
-            <div style={{ marginTop: 30, font: `400 19px/1.6 ${APPLE}`, color: '#e6e6e6', opacity: sp(f, 20) }}>Using your Mac for this one.</div>
-            <div style={{ marginTop: 16 }}><UseRow f={f} at={22} dark /></div>
+            <div style={{ marginTop: 30, font: `400 19px/1.6 ${APPLE}`, color: '#e6e6e6', opacity: refuse ? 1 : sp(f, 20) }}>{refuse ? <Say t={refuse} dark /> : 'Using your Mac for this one.'}</div>
+            {!refuse && <div style={{ marginTop: 16 }}><UseRow f={f} at={22} dark /></div>}
           </div>
         )}
         <div style={{ position: 'absolute', left: '50%', transform: 'translateX(-50%)', top: sent ? 720 : 380, width: 780, height: 110, borderRadius: 22, background: '#262626', boxShadow: 'inset 0 0 0 1px #343434', padding: '18px 22px', font: `400 18px ${APPLE}` }}>
@@ -601,6 +601,129 @@ const CodexUI = ({ f }) => {
         </div>
       </div>
     </AppWin>
+  );
+};
+
+// ======================================================================
+// Opening: every agent says it can't. Camera punches in and focus-locks on the refusal.
+// ======================================================================
+const HitCtx = React.createContext({ f: 0, at: 0, hitRef: null });
+const AF = '#ffd60a'; // camera focus-lock yellow
+const Hit = ({ children, dark }) => {
+  const { f, at, hitRef } = React.useContext(HitCtx);
+  const lock = sp(f, at, { damping: 16, stiffness: 220 });
+  const sweep = lerp(f, at + 2, at + 9, 0, 1);
+  const blink = f >= at + 5 && f < at + 8 ? 0.25 : 1;
+  const red = dark ? '255,110,96' : '214,48,38';
+  const pad = 8, arm = 12, bw = 2.5, out = (1 - lock) * 46;
+  const corner = (k) => {
+    const [t, l] = [k < 2, k % 2 === 0];
+    return <i key={k} style={{ position: 'absolute', width: arm, height: arm, [t ? 'top' : 'bottom']: -pad - out, [l ? 'left' : 'right']: -pad - out * 1.6, borderStyle: 'solid', borderColor: AF, borderWidth: `${t ? bw : 0}px ${l ? 0 : bw}px ${t ? 0 : bw}px ${l ? bw : 0}px`, filter: 'drop-shadow(0 0 1px rgba(0,0,0,.55))' }} />;
+  };
+  return (
+    <span ref={hitRef} style={{ position: 'relative', display: 'inline-block', color: sweep > 0.15 ? `rgb(${red})` : undefined, backgroundImage: `linear-gradient(rgba(${red},.16), rgba(${red},.16))`, backgroundRepeat: 'no-repeat', backgroundSize: `${sweep * 100}% 100%`, borderRadius: 4, padding: '0 3px', margin: '0 -3px' }}>
+      {children}
+      {f >= at - 1 && <span style={{ position: 'absolute', inset: 0, opacity: Math.min(1, lock * 2) * blink, pointerEvents: 'none' }}>{[0, 1, 2, 3].map(corner)}</span>}
+    </span>
+  );
+};
+// "I [can’t] do that" -> the bracketed part gets the focus lock
+const Say = ({ t, dark }) => {
+  const m = t.match(/^(.*?)\[(.+?)\](.*)$/);
+  if (!m) return t;
+  return <>{m[1]}<Hit dark={dark}>{m[2]}</Hit>{m[3]}</>;
+};
+
+const GrokBotUI = ({ refuse }) => {
+  const L = '"Lato", ' + APPLE;
+  return (
+    <AppWin bg="#fff">
+      <div style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: 330, background: '#3f0e40', padding: '64px 0 0', font: `400 17px ${L}`, color: 'rgba(255,255,255,.72)' }}>
+        <div style={{ padding: '0 22px 16px', font: `800 20px ${L}`, color: '#fff' }}>Alex’s Team ⌄</div>
+        {['Threads', 'Activity', 'Drafts & sent'].map((x) => <div key={x} style={{ padding: '6px 22px' }}>{x}</div>)}
+        <div style={{ padding: '18px 22px 6px', fontSize: 15 }}>Channels</div>
+        {['general', 'dinner-plans', 'launch'].map((x) => <div key={x} style={{ padding: '6px 22px' }}># {x}</div>)}
+        <div style={{ padding: '18px 22px 6px', fontSize: 15 }}>Direct messages</div>
+        <div style={{ margin: '0 10px', padding: '6px 12px', borderRadius: 7, background: '#1164a3', color: '#fff', display: 'flex', alignItems: 'center', gap: 10 }}><Img src={staticFile('agents/grokbot.png')} style={{ width: 22, height: 22, borderRadius: 5 }} />Grok Bot</div>
+        <div style={{ padding: '6px 22px', display: 'flex', alignItems: 'center', gap: 10 }}><i style={{ width: 22, height: 22, borderRadius: 5, background: '#e8912d', display: 'block' }} />Sam</div>
+      </div>
+      <div style={{ position: 'absolute', left: 330, right: 0, top: 0, height: 74, borderBottom: '1px solid #e2e2e2', display: 'flex', alignItems: 'center', gap: 12, padding: '14px 30px 0', font: `800 21px ${L}`, color: '#1d1c1d' }}>
+        <Img src={staticFile('agents/grokbot.png')} style={{ width: 28, height: 28, borderRadius: 6 }} />Grok Bot <span style={{ font: `700 12px ${L}`, color: '#616061', background: '#e8e8e8', padding: '2px 5px', borderRadius: 3 }}>APP</span>
+      </div>
+      <div style={{ position: 'absolute', left: 330, right: 0, top: 74, padding: '34px 40px', font: `400 20px/1.5 ${L}`, color: '#1d1c1d', display: 'flex', flexDirection: 'column', gap: 28 }}>
+        <div style={{ display: 'flex', gap: 16 }}><i style={{ width: 46, height: 46, borderRadius: 9, background: '#e8912d', display: 'block', flex: 'none' }} />
+          <div><div><b>Alex</b> <span style={{ color: '#616061', fontSize: 15 }}>8:04 PM</span></div><div>{PROMPT}</div></div></div>
+        <div style={{ display: 'flex', gap: 16 }}><Img src={staticFile('agents/grokbot.png')} style={{ width: 46, height: 46, borderRadius: 9, flex: 'none' }} />
+          <div><div><b>Grok Bot</b> <span style={{ font: `700 12px ${L}`, color: '#616061', background: '#e8e8e8', padding: '2px 5px', borderRadius: 3 }}>APP</span> <span style={{ color: '#616061', fontSize: 15 }}>8:04 PM</span></div><div><Say t={refuse} /></div></div></div>
+      </div>
+      <div style={{ position: 'absolute', left: 360, right: 30, bottom: 26, height: 96, borderRadius: 10, boxShadow: 'inset 0 0 0 1px #bbbabb', padding: '16px 18px', font: `400 18px ${L}`, color: '#8a8a8a' }}>Message Grok Bot</div>
+    </AppWin>
+  );
+};
+
+// One refusal shot. The camera finds the Hit element, then punches in and racks focus onto it.
+// z: [startScale, endScale]; zoomAt/zoomDur: when the punch-in runs; lockAt: when the focus box locks.
+const Shot = ({ UI, refuse, dur, z = [0.9, 2.2], zoomAt = 6, zoomDur = 10, lockAt, rot = 0, off = [0, 0], blur0 = 10 }) => {
+  const f = useCurrentFrame();
+  const hitRef = React.useRef(null), winRef = React.useRef(null);
+  const [tgt, setTgt] = React.useState(null);
+  const [handle] = React.useState(() => delayRender('measure focus target'));
+  React.useLayoutEffect(() => {
+    const w = winRef.current.getBoundingClientRect(), h = hitRef.current ? hitRef.current.getBoundingClientRect() : null;
+    const k = w.width / 1500;
+    setTgt(h ? [(h.left + h.width / 2 - w.left) / k, (h.top + h.height / 2 - w.top) / k] : [750, 440]);
+    continueRender(handle);
+  }, []);
+  const [tx, ty] = tgt || [750, 440];
+  const p = lerp(f, zoomAt, zoomAt + zoomDur, 0, 1, Easing.bezier(0.7, 0, 0.2, 1));
+  const push = 1 + 0.035 * (f / dur);
+  const S = (z[0] + (z[1] - z[0]) * p) * push;
+  const cx = 750 + (tx - 750) * p, cy = 440 + (ty - 440) * p;
+  // focus: soft at the start, blur peaks mid-whip, snaps sharp on landing
+  const land = zoomAt + zoomDur;
+  const blur = Math.max(lerp(f, 0, 5, blur0, 0), Math.sin(Math.PI * p) * 7, f >= land ? lerp(f, land, land + 4, 2.5, 0) : 0);
+  const kick = f >= land && f < land + 6 ? Math.sin((f - land) * 2.4) * (6 - (f - land)) * 1.4 : 0;
+  const L = lockAt ?? land;
+  return (
+    <AbsoluteFill style={{ background: '#08090c', overflow: 'hidden' }}>
+      <div style={{ position: 'absolute', left: 0, top: 0, width: 1500, height: 880, transformOrigin: '0 0', transform: `translate(${960 + off[0] - cx * S}px, ${540 + off[1] + kick - cy * S}px) scale(${S}) rotate(${rot}deg)`, filter: blur > 0.05 ? `blur(${blur}px)` : undefined }}>
+        <div ref={winRef} style={{ width: 1500, height: 880 }}>
+          <HitCtx.Provider value={{ f, at: L, hitRef }}><UI f={70} refuse={refuse} /></HitCtx.Provider>
+        </div>
+      </div>
+      <AbsoluteFill style={{ background: 'radial-gradient(120% 95% at 50% 50%, transparent 55%, rgba(0,0,0,.55) 100%)', pointerEvents: 'none' }} />
+    </AbsoluteFill>
+  );
+};
+
+// [UI, refusal, frames, zoom, zoomAt, zoomDur, rot, offset]
+const SHOTS = [
+  [ClaudeUI, 'I [can’t] do that from here. I don’t have access to your computer, so I can’t open the booking site or text Sam for you.', 44, [0.98, 2.1], 10, 12, 0, [0, 0]],
+  [ChatGPTUI, 'Sorry, I [can’t] make reservations or send texts for you. You can book a table on Bellwether’s website.', 30, [1.25, 2.5], 4, 9, -1.2, [-120, 40]],
+  [DevinUI, 'I [can’t] reach your Mac. I only have access to my own cloud machine.', 20, [1.7, 2.7], 2, 7, 1, [140, -30]],
+  [GrokBotUI, '[Can you do this one for me?] I can’t get into your computer.', 15, [2.2, 2.6], 1, 5, -0.8, [60, 50]],
+  [CodexUI, 'I [can’t] use apps outside this sandbox.', 12, [2.6, 3.1], 0, 4, 1.4, [-160, -20]],
+  [CapyUI, 'Sorry, I [can’t] see your screen.', 10, [3.0, 3.4], 0, 3, -1.6, [90, 30]],
+  [ClaudeUI, 'I [can’t] do that.', 8, [3.8, 4.4], 0, 3, 0, [0, 0]],
+];
+const SHOTS_LEN = SHOTS.reduce((a, s) => a + s[2], 0);
+const BLACK = 10, T1 = 40, T2 = 66;
+const OPEN_LEN = SHOTS_LEN + BLACK + T1 + T2;
+const Opening = () => {
+  let at = 0;
+  return (
+    <AbsoluteFill>
+      {SHOTS.map(([UI, refuse, dur, z, zoomAt, zoomDur, rot, off], i) => {
+        const from = at; at += dur;
+        return <Sequence key={i} from={from} durationInFrames={dur} layout="none"><Shot UI={UI} refuse={refuse} dur={dur} z={z} zoomAt={zoomAt} zoomDur={zoomDur} rot={rot} off={off} blur0={i === 0 ? 10 : 6} lockAt={zoomAt + zoomDur - (i > 2 ? 1 : 0)} /></Sequence>;
+      })}
+      <Sequence from={SHOTS_LEN} durationInFrames={BLACK} layout="none"><AbsoluteFill style={{ background: '#000' }} /></Sequence>
+      <Sequence from={SHOTS_LEN + BLACK} durationInFrames={T1} layout="none"><AbsoluteFill style={{ alignItems: 'center', justifyContent: 'center' }}><Words text="Unblock your agent." start={0} size={150} accent={['Unblock']} out={T1 - 9} /></AbsoluteFill></Sequence>
+      <Sequence from={SHOTS_LEN + BLACK + T1} durationInFrames={T2} layout="none"><AbsoluteFill style={{ alignItems: 'center', justifyContent: 'center', flexDirection: 'column', gap: 6 }}>
+        <Words text="Computer use for" start={0} size={128} out={T2 - 10} />
+        <Words text="any agent, anywhere." start={8} size={128} accent={['any', 'agent']} out={T2 - 10} />
+      </AbsoluteFill></Sequence>
+    </AbsoluteFill>
   );
 };
 
@@ -1052,24 +1175,25 @@ const LaptopLayer = ({ L }) => {
   );
 };
 
+const SKIP = SWARM_AT - 8; // story now opens on the swarm (the old replica run is replaced by the Opening)
 const StoryScene = () => {
-  const f = useCurrentFrame();
+  const f = useCurrentFrame() + SKIP;
   const L = f - LAP;
   return (
     <AbsoluteFill>
       {L > -2 && <LaptopLayer L={Math.max(0, L)} />}
-      <ReplicaLayer f={f} />
       <SwarmLayer f={f} />
     </AbsoluteFill>
   );
 };
 
-const STORY_LEN = LAP + LAP_LEN;
+const STORY_LEN = LAP + LAP_LEN - SKIP;
+const STORY_AT = OPEN_LEN - 6;
 const SCENES = [
   // [from, dur, Scene, inF, outF]
-  [0, 96, Intro, 10, 1], [84, STORY_LEN, StoryScene, 1, 1], [84 + STORY_LEN - 30, 110, EndScene, 16, 1],
+  [0, OPEN_LEN, Opening, 1, 6], [STORY_AT, STORY_LEN, StoryScene, 6, 1], [STORY_AT + STORY_LEN - 30, 110, EndScene, 16, 1],
 ];
-export const DURATION = 84 + STORY_LEN - 30 + 110;
+export const DURATION = STORY_AT + STORY_LEN - 30 + 110;
 
 export const Demo = () => (
   <AbsoluteFill style={{ background: C.bg, fontFamily: SANS }}>
