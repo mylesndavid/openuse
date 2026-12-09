@@ -80,6 +80,7 @@ const TOOL_META = {
   browser_screenshot: ['camera', () => 'looked at the browser'],
   browser_tabs: ['tabs', (a) => (a.action && a.action !== 'list' ? `${a.action}ed tab ${a.index}` : 'listed tabs')],
   browser_back: ['back', () => 'went back'],
+  user_context: ['user', () => 'read your context'],
 };
 const toolMeta = (t, a = {}) => {
   const m = TOOL_META[t] || ['bolt', () => t];
@@ -107,6 +108,7 @@ function sidebar() {
 
     <div class="section-label">Workspace</div>
     <button class="nav-item ${ui.view === 'agents' ? 'active' : ''}" data-act="view" data-view="agents"><span class="ic">${icon('key')}</span>Agents<span class="count">${S.tokens.length || ''}</span></button>
+    <button class="nav-item ${ui.view === 'context' ? 'active' : ''}" data-act="view" data-view="context"><span class="ic">${icon('user')}</span>Context${ui.ctx && ui.ctx.shared ? '<span class="dot on" style="margin-left:auto" title="Shared with agents"></span>' : ''}</button>
     <button class="nav-item ${ui.view === 'activity' ? 'active' : ''}" data-act="view" data-view="activity"><span class="ic">${icon('activity')}</span>Activity<span class="count">${S.activity.length ? Math.min(S.activity.length, 99) : ''}</span></button>
     <button class="nav-item ${ui.view === 'settings' ? 'active' : ''}" data-act="view" data-view="settings"><span class="ic">${icon('settings')}</span>Settings</button>
 
@@ -266,6 +268,8 @@ function computerView() {
     ${liveCard(c)}
 
     ${self ? `<h2>Connect any agent <span class="aside">${esc(mcpUrl())}</span></h2>${agentWall(11)}` : ''}
+
+    ${self && ui.ctx && ui.ctx.available ? `<h2>Context</h2>${contextCard()}` : ''}
 
     <h2>Control</h2>
     <div class="grid2">
@@ -459,6 +463,69 @@ function newKeyModal() {
   </div></div>`;
 }
 
+// ---------------- Context (Configure) ----------------
+// What agents can learn about the owner. The server reads it from Configure; nothing is kept here.
+async function loadContext() {
+  clearTimeout(ui.ctxTimer);
+  try { ui.ctx = await window.ou.context(); ui.ctxErr = null; } catch (err) { ui.ctxErr = String(err.message || err).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''); }
+  render.force = ui.view === 'context';
+  render();
+  // Keep asking while an import is in flight or its summary is being written, only on this page.
+  const c = ui.ctx;
+  if (ui.view === 'context' && c && (c.pending || c.summaryPending)) ui.ctxTimer = setTimeout(loadContext, 2500);
+}
+
+function contextCard() {
+  const c = ui.ctx;
+  if (!c) return '';
+  const label = !c.available ? 'Not available' : c.imported ? (c.shared ? 'Shared with agents' : 'Not shared') : c.pending ? 'Import in progress' : 'Not set up';
+  return `<div class="card"><div class="row"><div class="tile">${icon('user')}</div><div class="grow"><div class="t">Your context</div><div class="d">${c.imported ? esc(label) : 'Agents work better when they know you. Import it once from ChatGPT or Claude.'}</div></div><button class="btn sm ${c.imported ? 'ghost' : 'primary'}" data-act="view" data-view="context">${c.imported ? 'Open' : 'Set up'}</button></div></div>`;
+}
+
+function contextView() {
+  const c = ui.ctx;
+  const head = `<h1>Agents that already <em>know</em> you.</h1><p class="lede">Every agent you connect starts from zero: it doesn’t know your apps, the people you work with, or how you like things done. Bring what ChatGPT and Claude already know about you, once, and every agent using your computers can look it up.</p>`;
+  const banner = (t, d) => `<div class="banner err" style="margin-bottom:16px"><span class="ic">${icon('alert')}</span><div><b>${t}</b> ${esc(d)}</div></div>`;
+  let body = '';
+  if (!c) {
+    body = ui.ctxErr ? banner('Couldn’t load your context.', ui.ctxErr) : `<div class="card"><div class="row"><span class="spinner"></span><div class="grow muted">Loading…</div></div></div>`;
+  } else if (!c.available) {
+    body = `<div class="card"><div class="row"><div class="tile">${icon('cloud')}</div><div class="grow"><div class="t">Context works with Open Use Cloud</div><div class="d">${c.cloudOnly ? 'This app is set to use ' + (S.server.mode === 'builtin' ? 'This Mac' : 'your own server') + '. Switch to Cloud in Settings to use it.' : esc(c.error || 'It isn’t set up on this server.')}</div></div>${c.cloudOnly ? `<button class="btn sm" data-act="view" data-view="settings">Settings</button>` : ''}</div></div>`;
+  } else {
+    if (ui.ctxErr) body += banner('Couldn’t refresh.', ui.ctxErr);
+    if (c.error) body += banner('Configure didn’t answer.', c.error);
+    if (c.failure) body += banner(c.failure.status === 'expired' ? 'That import link expired.' : 'That import didn’t finish.', c.failure.code ? `(${c.failure.code}) Try again.` : 'Try again.');
+    const importBtn = (primary, text) => `<button class="btn ${primary ? 'primary' : 'ghost'}" data-act="ctx-import" ${ui.ctxBusy ? 'disabled' : ''}>${ui.ctxBusy ? 'Opening…' : text}</button>`;
+    if (c.pending) {
+      body += `<div class="card"><div class="row"><span class="spinner"></span><div class="grow"><div class="t">Finish in your browser</div><div class="d">Ask ChatGPT or Claude for your memories, paste the answer on Configure’s page, and come back. This page updates by itself.</div></div><button class="btn sm ghost" data-act="ctx-import" ${ui.ctxBusy ? 'disabled' : ''}>Open a new link</button></div></div>`;
+    }
+    if (!c.imported && !c.pending) {
+      const step = (n, t, d) => `<div class="row"><div class="tile mono">${n}</div><div class="grow"><div class="t">${t}</div><div class="d">${d}</div></div></div>`;
+      body += `<div class="card">${step(1, 'Ask your assistant', 'Configure’s page opens ChatGPT or Claude with the request already written.')}${step(2, 'Paste the answer', 'Copy what it gives you back into the page. About thirty seconds, no account.')}${step(3, 'Every agent knows you', 'Agents call user_context before tasks where the right choice depends on you.')}<div class="row" style="justify-content:flex-end">${importBtn(true, 'Import from ChatGPT or Claude')}</div></div>`;
+    }
+    if (c.imported) {
+      const imports = (c.imports || []).map((i) => `<span class="scope">${esc(i.name)}${i.memories ? ` · ${i.memories} ${i.memories === 1 ? 'memory' : 'memories'}` : ''}</span>`).join('');
+      const summary = c.summaryPending
+        ? `<div class="row"><span class="spinner"></span><div class="grow muted">Writing your summary. It takes about a minute.</div></div>`
+        : c.summary
+        ? `<div class="ctx-summary">${esc(c.summary)}${c.summaryTruncated ? '…' : ''}</div>`
+        : `<div class="row"><div class="grow muted">Nothing in it yet. Import from another assistant to add to it.</div></div>`;
+      const prefs = (c.preferences || []).length ? `<div class="card-h" style="border-top:1px solid var(--line)">How you like assistants to work</div><ul class="ctx-prefs">${c.preferences.map((p) => `<li>${esc(p)}</li>`).join('')}${c.preferencesOmitted ? `<li class="muted">${c.preferencesOmitted} more</li>` : ''}</ul>` : '';
+      body += `<div class="card">
+        <div class="card-h">What agents see <span class="aside" style="display:flex;align-items:center;gap:10px">${c.shared ? 'Shared' : 'Not shared'}<button class="tog ${c.shared ? 'on' : ''}" data-act="ctx-share" aria-label="Share with agents"></button></span></div>
+        ${summary}${prefs}
+        <div class="row" style="border-top:1px solid var(--line)"><div class="grow" style="display:flex;gap:6px;flex-wrap:wrap">${imports}</div>${c.pending ? '' : importBtn(false, 'Import more')}</div>
+      </div>`;
+    }
+    body += `<h2>How it stays yours</h2><div class="card">
+      <div class="row"><div class="tile">${icon('power')}</div><div class="grow"><div class="t">Only while Use is on</div><div class="d">Same switch as everything else. ${stopKeys()} cuts it off too.</div></div></div>
+      <div class="row"><div class="tile">${icon('activity')}</div><div class="grow"><div class="t">Every read shows in Activity</div><div class="d">You see which agent looked, and when.</div></div></div>
+      <div class="row"><div class="tile">${icon('shield')}</div><div class="grow"><div class="t">Open Use doesn’t keep it</div><div class="d">It stays with Configure. Open Use fetches it when an agent asks, and only while sharing is on.</div></div></div>
+    </div>`;
+  }
+  return `${topbar('<b>Context</b>')}<div class="page" data-key="context">${head}${body}</div>`;
+}
+
 // ---------------- Onboarding ----------------
 // [which, state key, icon, title, why, required]
 const PERMS = [
@@ -603,7 +670,7 @@ function render() {
   if (!S.onboarded || ui.obOpen) {
     html = `${onboarding()}${ui.modal ? newKeyModal() : ''}`;
   } else {
-    const view = ui.view === 'agents' ? agentsView() : ui.view === 'activity' ? activityView() : ui.view === 'settings' ? settingsView() : computerView();
+    const view = ui.view === 'agents' ? agentsView() : ui.view === 'activity' ? activityView() : ui.view === 'settings' ? settingsView() : ui.view === 'context' ? contextView() : computerView();
     html = `<div class="app ${ui.collapsed ? 'collapsed' : ''}">${sidebar()}<main class="main">${view}</main></div>${ui.modal ? newKeyModal() : ''}`;
   }
   const next = document.createElement('div');
@@ -626,6 +693,7 @@ function go(view, id) {
   render.keepScroll = false;
   render.force = true;
   render();
+  if (view === 'context') loadContext();
 }
 window.__go = (v) => {
   if (v === 'new-key') return openNewKey();
@@ -759,6 +827,24 @@ root.addEventListener('click', async (e) => {
         return toast('Key revoked');
       }
       case 'tab': ui.tab = el.dataset.tab; render.force = true; return render();
+      case 'ctx-import': {
+        if (ui.ctxBusy) return;
+        ui.ctxBusy = true; render.force = true; render();
+        try {
+          const r = await window.ou.contextConnect();
+          if (r && r.available !== false) toast('Finish in your browser', 'globe');
+        } finally {
+          ui.ctxBusy = false;
+          loadContext(); // re-renders, so the button never sticks on "Opening…" after an error
+        }
+        return;
+      }
+      case 'ctx-share': {
+        const on = !(ui.ctx && ui.ctx.shared);
+        await window.ou.contextShare(on);
+        toast(on ? 'Sharing with agents' : 'Stopped sharing', on ? 'check' : 'power');
+        return loadContext();
+      }
       case 'copy': return copy(el.dataset.text);
       case 'mode': {
         const mode = el.dataset.mode;
@@ -828,6 +914,8 @@ window.ou.onPermGranted((names) => {
   toast(`${names.join(' and ')} allowed`, 'check');
   if (ui.obOpen && S && permsOk()) setTimeout(() => { ui.obOpen = false; render.force = true; render(); }, 1400);
 });
-window.ou.state().then((s) => { S = s; render.keepScroll = false; render(); });
+window.ou.state().then((s) => { S = s; render.keepScroll = false; render(); loadContext(); });
+// Coming back from the browser after an import: refresh right away instead of waiting for the next poll.
+window.addEventListener('focus', () => { if (ui.view === 'context') loadContext(); });
 setInterval(() => { if (S && !ui.modal) render(); }, 15000); // refresh relative times (patched in place)
 // Start onboarding where it makes sense: skip the welcome if permissions are already there.

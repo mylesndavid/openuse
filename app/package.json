@@ -11,7 +11,8 @@
     "dist": "npm run native && npm run sync && electron-builder --mac --dir",
     "icon": "electron scripts/render-icon.js",
     "sync": "mkdir -p src/relay && cp ../server/src/*.js src/relay/",
-    "release": "scripts/release.sh"
+    "release": "scripts/release.sh",
+    "test:context": "npm run sync && node test/context.e2e.mjs"
   },
   "license": "MIT",
   "dependencies": {

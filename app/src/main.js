@@ -862,6 +862,20 @@ ipcMain.handle('create-invite', async (_e, body) => {
   if (config.server.mode !== 'cloud') throw new Error('Invites need Open Use Cloud. Switch to Cloud in Settings, or create a key instead.');
   return api('POST', '/api/invites', body || {});
 });
+// Context (Configure). Only Open Use Cloud holds a Configure key, so other modes skip the request.
+const contextApi = (method, p, body) => (config.server.mode === 'cloud' ? api(method, p, body) : { available: false, cloudOnly: true });
+ipcMain.handle('context', () => contextApi('GET', '/api/context'));
+ipcMain.handle('context-share', (_e, on) => contextApi('PATCH', '/api/context', { shared: !!on }));
+ipcMain.handle('context-connect', async () => {
+  const r = await contextApi('POST', '/api/context/session');
+  if (r.available === false) return r;
+  // The link comes from the server: open only Configure's own https pages.
+  let u = null;
+  try { u = new URL(r.url); } catch {}
+  if (!u || u.protocol !== 'https:' || !(u.hostname === 'configure.dev' || u.hostname.endsWith('.configure.dev'))) throw new Error('The server sent an import link that isn’t on configure.dev.');
+  await shell.openExternal(u.href);
+  return { expiresAt: r.expiresAt };
+});
 ipcMain.handle('finish-onboarding', () => { config.onboarded = true; saveConfig(); pushState(); });
 ipcMain.handle('check-updates', () => checkForUpdates(true));
 ipcMain.handle('install-update', () => installUpdate());
