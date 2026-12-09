@@ -118,10 +118,11 @@ function sidebar() {
   </aside>`;
 }
 
-function topbar(crumbs) {
+function topbar(crumbs, right = '') {
   return `<div class="topbar">
     <button class="icon-btn" data-act="toggle-sidebar" title="Toggle sidebar (⌘B)">${icon('sidebar')}</button>
     <div class="crumbs">${crumbs}</div>
+    ${right ? `<div style="margin-left:auto;display:flex;gap:8px">${right}</div>` : ''}
   </div>`;
 }
 
@@ -179,7 +180,7 @@ function liveCard(c) {
           .join('')}
       </div>
       <div style="margin-top:auto;display:flex;gap:8px;padding-top:10px">
-        ${mine.length ? `<button class="btn sm ghost" data-act="view" data-view="activity">All activity ${icon('chevronRight', 12)}</button>` : c.self ? `<button class="btn sm" data-act="test-shot">${icon('camera', 13)} Test screenshot</button><button class="btn sm ghost" data-act="new-key">${icon('key', 13)} Connect an agent</button>` : ''}
+        ${mine.length ? `<button class="btn sm ghost" data-act="view" data-view="activity">All activity ${icon('chevronRight', 12)}</button>` : c.self ? `<button class="btn sm" data-act="test-shot">${icon('camera', 13)} Test screenshot</button>${quickConnect()}` : ''}
       </div>
     </div>
   </div>`;
@@ -199,6 +200,12 @@ function heroAgents() {
   const keys = S.tokens.slice(0, 5);
   if (!keys.length) return `<button class="btn sm" data-act="view" data-view="agents">${icon('plus', 13)} Connect an agent</button>`;
   return `<button class="btn sm ghost" data-act="view" data-view="agents" style="gap:10px"><span class="stack">${keys.map((t) => aico(agentFor(t.name), 24)).join('')}</span>${S.tokens.length} connected</button>`;
+}
+
+// One click: make a one-time invite and put the setup prompt on the clipboard.
+function quickConnect(extra = '') {
+  const done = ui.quickCopied && Date.now() - ui.quickCopied < 2600;
+  return `<button class="btn primary sm quick ${done ? 'done' : ''}" data-act="quick-invite" title="Copies a one-time setup prompt. Paste it into any agent." ${extra}>${done ? `${icon('check', 13)} Copied, paste it into your agent` : ui.inviteBusy ? 'Creating…' : `${icon('plus', 13)} Connect agent`}</button>`;
 }
 
 function agentWall(limit, moreAct = 'view') {
@@ -232,7 +239,7 @@ function computerView() {
         }</div>
         <div class="hero-sub"><span>${esc(c.model || 'Mac')}${c.self ? ' · This Mac' : ''}</span>${conn}</div>
       </div>
-      <div class="hero-right">${heroAgents()}</div>
+      <div class="hero-right">${self ? `${S.tokens.length ? heroAgents() : ''}${quickConnect()}` : heroAgents()}</div>
       <div class="hero-center">
         ${
           self
@@ -675,6 +682,19 @@ root.addEventListener('click', async (e) => {
       case 'restart': return window.ou.restart();
       case 'appmgmt-done': await window.ou.permissions('appManagement:done'); delete ui.waiting.appManagement; S.permissions.appManagement = true; toast('App Management allowed'); render.force = true; return render();
       case 'own-cursor': await window.ou.setOwnCursor(!S.ownCursor); return;
+      case 'quick-invite': {
+        if (S.server.mode !== 'cloud') return openNewKey();
+        ui.inviteBusy = true; render.force = true; render();
+        try {
+          const r = await window.ou.createInvite({});
+          ui.invite = { ...r, createdAt: Date.now() };
+          await window.ou.copy(invitePrompt(ui.invite));
+          ui.quickCopied = Date.now();
+          toast('Setup prompt copied. Paste it into any agent', 'copy');
+          setTimeout(() => { render.force = true; render(); }, 2700);
+        } finally { ui.inviteBusy = false; render.force = true; render(); }
+        return;
+      }
       case 'invite': {
         ui.inviteBusy = true; render.force = true; render();
         try {
