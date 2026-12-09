@@ -45,6 +45,7 @@ async function copy(text, what = 'Copied') {
 }
 
 const { AGENTS, agentById, agentFor, aico } = window.OU;
+const stopKeys = (lg = false) => `<span class="keys${lg ? ' lg' : ''}" title="Command Shift Escape"><kbd>⌘</kbd><kbd>⇧</kbd><kbd>esc</kbd></span>`;
 const miniSwitch = (on) => `<span class="mini-sw ${on ? 'on' : ''}"></span>`;
 
 // ---------------- Derived ----------------
@@ -112,7 +113,7 @@ function sidebar() {
     <div class="side-foot">
       <div class="status-card ${S.enabled ? 'on' : ''}" data-act="master">
         <div class="row">${miniSwitch(S.enabled)}${S.enabled ? 'Use is on' : 'Use is off'}<span class="muted mono" style="margin-left:auto;font-weight:450;font-size:11px">${onCount}/${comps.length}</span></div>
-        <div class="hint">${S.enabled ? `Agents can use this Mac · <kbd>⌘⇧esc</kbd>` : 'Flip it on to let agents in.'}</div>
+        <div class="hint">${S.enabled ? `${stopKeys()} <span style="margin-left:2px">to turn off</span>` : 'Flip it on to let agents in.'}</div>
       </div>
     </div>
   </aside>`;
@@ -252,7 +253,7 @@ function computerView() {
       <div class="hero-foot">${
         self
           ? S.enabled
-            ? `<span class="until">${until || 'On until you turn it off'}</span><span class="until">·</span><span class="until"><kbd>⌘⇧esc</kbd> turns it off</span>`
+            ? `<span class="until">${until || 'On until you turn it off'}</span><span class="until">·</span><span class="until">${stopKeys()} turns it off</span>`
             : `<div class="dd"><button class="dd-btn" data-act="menu" data-menu="duration" data-stop>${icon('clock', 13)} Turn on for…${icon('chevron', 12)}</button>${ui.menu === 'duration' ? durationMenu() : ''}</div>`
           : ''
       }</div>
@@ -416,7 +417,7 @@ function settingsView() {
 
     <h2>Safety</h2>
     <div class="card">
-      <div class="row"><div class="tile">${icon('power')}</div><div class="grow"><div class="t">Stop instantly</div><div class="d">Turns Use off from anywhere, even mid-action</div></div><kbd style="font-size:12.5px;padding:3px 8px">⌘ ⇧ ⎋</kbd></div>
+      <div class="row"><div class="tile">${icon('power')}</div><div class="grow"><div class="t">Stop instantly</div><div class="d">Turns Use off from anywhere, even mid-action</div></div>${stopKeys(true)}</div>
       <div class="row"><div class="tile">${icon('shield')}</div><div class="grow"><div class="t">Off by default</div><div class="d">Use starts off after install. Agent keys are stored hashed; revoke any time.</div></div></div>
       <div class="row"><div class="tile">${icon('eye')}</div><div class="grow"><div class="t">The overlay stays out of screenshots</div><div class="d">Agents never see the glowing edge or caption</div></div></div>
     </div>
