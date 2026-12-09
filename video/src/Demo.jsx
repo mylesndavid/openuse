@@ -1299,8 +1299,8 @@ const WorkScene = () => {
 // ======================================================================
 // End card: typed like the intro. "Any agent," pause, "anywhere." then openuse.sh
 // ======================================================================
-const TAG1 = 'Any agent,', TAG2 = ' anywhere.';
-const EC = { t1: 6, t1e: 22, t2: 44, t2e: 60, brand: 74, len: 128 };
+const TAG1 = 'any agent,', TAG2 = ' anywhere.';
+const EC = { pre: 0, t1: 16, t1e: 32, t2: 54, t2e: 70, brand: 84, len: 138 };
 const EndCard = () => {
   const f = useCurrentFrame();
   const n1 = Math.floor(lerp(f, EC.t1, EC.t1e, 0, TAG1.length, Easing.linear));
@@ -1310,6 +1310,7 @@ const EndCard = () => {
   const b = sp(f, EC.brand);
   return (
     <AbsoluteFill style={{ background: '#000', alignItems: 'center', justifyContent: 'center' }}>
+      <div style={{ position: 'absolute', top: 330, width: '100%', textAlign: 'center', font: `500 56px/1 ${SANS}`, letterSpacing: '-0.03em', color: C.mute, opacity: lerp(f, EC.pre, EC.pre + 10, 0, 1), transform: `translateY(${-50 * b}px)` }}>Computer use for</div>
       <div style={{ position: 'relative', font: `600 124px/1 ${SANS}`, letterSpacing: '-0.045em', color: C.text, whiteSpace: 'nowrap', transform: `translateY(${-50 * b}px)` }}>
         <span style={{ visibility: 'hidden' }}>{TAG1 + TAG2}</span>
         <span style={{ position: 'absolute', left: 0, top: 0 }}>{TAG1.slice(0, n1)}{TAG2.slice(0, n2)}<Caret on={caretOn} /></span>
