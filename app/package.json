@@ -30,7 +30,6 @@
       "category": "public.app-category.developer-tools",
       "icon": "build/icon.icns",
       "target": "dir",
-      "identity": "Myles Iyabor-David (6PG9CR3SRN)",
       "extendInfo": {
         "NSAppleEventsUsageDescription": "Open Use lets agents you approve operate apps on this Mac.",
         "LSUIElement": false,
