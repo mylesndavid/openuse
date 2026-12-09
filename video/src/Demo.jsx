@@ -48,7 +48,7 @@ const AgentMark = ({ id, size = 40, radius }) => {
 
 const Backdrop = () => {
   const f = useCurrentFrame();
-  const beam = lerp(f, 0, 60, 0, 1);
+  const beam = lerp(f, 0, 60, 0, 1) * lerp(f, STORY_AT + 4, STORY_AT + 36, 1, 0);
   const sway = Math.sin(f / 70) * 18;
   return (
     <AbsoluteFill style={{ background: C.bg, overflow: 'hidden' }}>
@@ -83,7 +83,7 @@ const Cursor = ({ x, y, tag, press, user }) => (
       <path d="M4 2.5l15 9.2-6.6 1.4L9 19.7z" fill={user ? '#fff' : '#0b0d12'} stroke={user ? '#0b0d12' : '#fff'} strokeWidth="1.5" strokeLinejoin="round" />
     </svg>
     {tag && (
-      <div style={{ position: 'absolute', left: 26, top: 30, padding: '6px 12px', borderRadius: 9, background: C.acc, color: '#fff', font: `500 19px ${SANS}`, whiteSpace: 'nowrap', boxShadow: '0 8px 24px rgba(61,92,255,.45)' }}>{tag}</div>
+      <div style={{ position: 'absolute', left: 26, top: 30, padding: '6px 12px', borderRadius: 9, background: C.acc, color: '#fff', font: `500 19px ${SANS}`, whiteSpace: 'nowrap', boxShadow: '0 8px 24px rgba(61,92,255,.45)', display: 'flex', alignItems: 'center', gap: 8 }}>{tag}</div>
     )}
     {press && <div style={{ position: 'absolute', left: -14, top: -14, width: 34, height: 34, borderRadius: '50%', border: `2px solid ${user ? '#fff' : C.accHi}`, opacity: 0.8 }} />}
   </div>
@@ -133,7 +133,7 @@ const AppScene = () => {
         <Window w={1180} h={700}>
           <div style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: 240, borderRight: `1px solid ${C.line}`, padding: '22px 16px', background: '#0b0d11' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 12, font: `600 21px ${SANS}`, color: C.text, marginBottom: 28, paddingLeft: 6 }}>
-              <div style={{ width: 40, height: 23, borderRadius: 12, background: C.acc, position: 'relative' }}><div style={{ position: 'absolute', right: 3, top: 3, width: 17, height: 17, borderRadius: 9, background: '#fff' }} /></div>Open Use
+              <div style={{ width: 40, height: 23, borderRadius: 12, background: C.acc, position: 'relative' }}><div style={{ position: 'absolute', right: 3, top: 3, width: 17, height: 17, borderRadius: 9, background: '#fff' }} /></div>openuse
             </div>
             {sidebar.map((s, i) => (
               <div key={s} style={{ padding: '11px 12px', borderRadius: 10, marginBottom: 4, font: `500 18px ${SANS}`, color: i === 0 ? C.text : C.mute, background: i === 0 ? 'rgba(255,255,255,.06)' : 'none' }}>{s}</div>
@@ -253,7 +253,7 @@ const ChatScene = () => {
             <div style={{ display: 'flex', gap: 16, opacity: reply, transform: `translateY(${(1 - reply) * 14}px)` }}>
               <AgentMark id="devin" size={40} />
               <div style={{ flex: 1 }}>
-                <div style={{ font: `400 23px/1.5 ${SANS}`, color: C.text, marginBottom: 16 }}>On it. Using <b style={{ color: C.accHi, fontWeight: 600 }}>Open Use</b> on Alex’s MacBook Pro.</div>
+                <div style={{ font: `400 23px/1.5 ${SANS}`, color: C.text, marginBottom: 16 }}>On it. Using <b style={{ color: C.accHi, fontWeight: 600 }}>openuse</b> on Alex’s MacBook Pro.</div>
                 <div style={{ borderRadius: 14, background: '#0a0b0f', boxShadow: `inset 0 0 0 1px ${C.line}`, padding: '14px 20px', font: `400 20px/1.85 ${MONO}` }}>
                   {TOOLCALLS.map(([t, a], i) => {
                     const st = 62 + i * 10, p = sp(f, st);
@@ -388,13 +388,11 @@ const KillScene = () => {
 // ---------- S7: end card
 const EndScene = () => {
   const f = useCurrentFrame();
-  const on = f < 16 ? 0 : pop(f, 16);
-  const word = sp(f, 24), sub = sp(f, 34);
+  const word = sp(f, 14), sub = sp(f, 30);
   return (
-    <AbsoluteFill style={{ alignItems: 'center', justifyContent: 'center', flexDirection: 'column', gap: 44 }}>
-      <div style={{ transform: `scale(${0.8 + 0.2 * sp(f, 0)})`, opacity: sp(f, 0) }}><Switch on={Math.min(1, Math.max(0, on))} w={260} h={142} /></div>
-      <div style={{ font: `600 140px/1 ${SANS}`, letterSpacing: '-0.05em', color: C.text, opacity: word, transform: `translateY(${(1 - word) * 30}px)`, filter: `blur(${(1 - word) * 10}px)` }}>openuse</div>
-      <div style={{ font: `500 32px ${MONO}`, letterSpacing: '.04em', color: C.mute, opacity: sub }}>openuse.sh</div>
+    <AbsoluteFill style={{ alignItems: 'center', justifyContent: 'center', flexDirection: 'column', gap: 34 }}>
+      <div style={{ font: `600 156px/1 ${SANS}`, letterSpacing: '-0.045em', color: C.text, opacity: word, transform: `translateY(${(1 - word) * 30}px)`, filter: `blur(${(1 - word) * 10}px)` }}>openuse</div>
+      <div style={{ font: `500 30px ${MONO}`, letterSpacing: '.02em', color: C.mute, opacity: sub, transform: `translateY(${(1 - sub) * 12}px)` }}>openuse.sh</div>
     </AbsoluteFill>
   );
 };
@@ -420,7 +418,7 @@ const UseRow = ({ f, at, dark, font = APPLE, accent = C.acc }) => {
   return (
     <div style={{ display: 'inline-flex', alignItems: 'center', gap: 12, padding: '12px 16px', borderRadius: 14, background: dark ? '#232323' : '#fff', boxShadow: `inset 0 0 0 1px ${dark ? '#333' : '#e6e6e6'}`, font: `500 19px ${font}`, color: dark ? '#eee' : '#111', opacity: p, transform: `translateY(${(1 - p) * 10}px)` }}>
       <OUMark size={18} />
-      <span>Open Use</span>
+      <span>openuse</span>
       <span style={{ color: dark ? '#888' : '#8a8a8a', fontWeight: 400 }}>{done ? 'Connected to Alex’s MacBook Pro' : 'Connecting to Alex’s MacBook Pro…'}</span>
       {done ? <span style={{ width: 9, height: 9, borderRadius: 5, background: accent, boxShadow: `0 0 10px ${accent}` }} /> : <Spin f={f} />}
     </div>
@@ -621,6 +619,7 @@ const Say = ({ t }) => {
   );
 };
 
+const SamAvatar = ({ size, r }) => <div style={{ width: size, height: size, borderRadius: r, background: 'linear-gradient(140deg,#8fd0c0,#3f8f86)', color: '#fff', display: 'grid', placeItems: 'center', font: `700 ${size * 0.52}px ${APPLE}`, flex: 'none' }}>S</div>;
 const GrokBotUI = ({ refuse }) => {
   const L = '"Lato", ' + APPLE;
   return (
@@ -632,13 +631,13 @@ const GrokBotUI = ({ refuse }) => {
         {['general', 'dinner-plans', 'launch'].map((x) => <div key={x} style={{ padding: '6px 22px' }}># {x}</div>)}
         <div style={{ padding: '18px 22px 6px', fontSize: 15 }}>Direct messages</div>
         <div style={{ margin: '0 10px', padding: '6px 12px', borderRadius: 7, background: '#1164a3', color: '#fff', display: 'flex', alignItems: 'center', gap: 10 }}><Img src={staticFile('agents/grokbot.png')} style={{ width: 22, height: 22, borderRadius: 5 }} />Grok Bot</div>
-        <div style={{ padding: '6px 22px', display: 'flex', alignItems: 'center', gap: 10 }}><i style={{ width: 22, height: 22, borderRadius: 5, background: '#e8912d', display: 'block' }} />Sam</div>
+        <div style={{ padding: '6px 22px', display: 'flex', alignItems: 'center', gap: 10 }}><SamAvatar size={22} r={5} />Sam</div>
       </div>
       <div style={{ position: 'absolute', left: 330, right: 0, top: 0, height: 74, borderBottom: '1px solid #e2e2e2', display: 'flex', alignItems: 'center', gap: 12, padding: '14px 30px 0', font: `800 21px ${L}`, color: '#1d1c1d' }}>
         <Img src={staticFile('agents/grokbot.png')} style={{ width: 28, height: 28, borderRadius: 6 }} />Grok Bot <span style={{ font: `700 12px ${L}`, color: '#616061', background: '#e8e8e8', padding: '2px 5px', borderRadius: 3 }}>APP</span>
       </div>
       <div style={{ position: 'absolute', left: 330, right: 0, top: 74, padding: '34px 40px', font: `400 20px/1.5 ${L}`, color: '#1d1c1d', display: 'flex', flexDirection: 'column', gap: 28 }}>
-        <div style={{ display: 'flex', gap: 16 }}><i style={{ width: 46, height: 46, borderRadius: 9, background: '#e8912d', display: 'block', flex: 'none' }} />
+        <div style={{ display: 'flex', gap: 16 }}><Img src={staticFile('alex.jpg')} style={{ width: 46, height: 46, borderRadius: 9, objectFit: 'cover', display: 'block', flex: 'none' }} />
           <div><div><b>Alex</b> <span style={{ color: '#616061', fontSize: 15 }}>8:04 PM</span></div><div data-prompt="1">{PROMPT}</div></div></div>
         <div style={{ display: 'flex', gap: 16 }}><Img src={staticFile('agents/grokbot.png')} style={{ width: 46, height: 46, borderRadius: 9, flex: 'none' }} />
           <div><div><b>Grok Bot</b> <span style={{ font: `700 12px ${L}`, color: '#616061', background: '#e8e8e8', padding: '2px 5px', borderRadius: 3 }}>APP</span> <span style={{ color: '#616061', fontSize: 15 }}>8:04 PM</span></div><div style={{ maxWidth: 820 }}><Say t={refuse} /></div></div></div>
@@ -713,7 +712,7 @@ const BEATS_LEN = SHOT_AT[SHOTS.length];
 // "Sorry," alone -> backspaced -> "Unblock your agent." typed at the same spot -> grows to centre
 const AL = { caret: 4, del: 16, del1: 28, type: 36, type1: 60, grow: 72, grow1: 92, out: 102, len: 112 };
 const ALONE_AT = BEATS_LEN;
-const T2_AT = ALONE_AT + AL.out, T2 = 68;
+const T2_AT = ALONE_AT + AL.out, T2 = 10;
 // hinge: back to the same Grok Bot shot, same framing, now it says "On it." then the camera pulls back to a card
 const HINGE_AT = T2_AT + T2;
 const HG = { at: 4, rate: 0.45, pull: 44, pull1: 76, len: 80 };
@@ -806,10 +805,6 @@ const Opening = () => {
   return (
     <AbsoluteFill style={{ overflow: 'hidden' }}>
       {shot}
-      <Sequence from={T2_AT} durationInFrames={T2} layout="none"><AbsoluteFill style={{ alignItems: 'center', justifyContent: 'center', flexDirection: 'column', gap: 6 }}>
-        <Words text="Computer use for" start={6} size={128} out={T2 - 10} />
-        <Words text="any agent, anywhere." start={14} size={128} accent={['any', 'agent']} out={T2 - 10} />
-      </AbsoluteFill></Sequence>
       {hinge}
     </AbsoluteFill>
   );
@@ -1031,15 +1026,14 @@ const BookingPage = ({ f, K }) => {
   );
 };
 
-// Laptop screen before the agent starts: Open Use flips on as the agents land. f is negative (counts up to 0).
+// Laptop screen before the agent starts: openuse flips on as the agents land. f is negative (counts up to 0).
 const ON_AT = -58;
 const OpenUseHome = ({ f }) => {
   const on = f < ON_AT ? 0 : pop(f, ON_AT);
-  const ids = ['grokbot', 'openai', 'devin', 'capy', 'openai'];
   return (
     <AbsoluteFill style={{ background: WALL }}>
       <div style={{ position: 'absolute', left: 0, right: 0, top: 0, height: 30, background: 'rgba(12,16,40,.35)', display: 'flex', alignItems: 'center', gap: 22, padding: '0 18px', font: `500 15px ${APPLE}`, color: '#fff' }}>
-        <span style={{ fontSize: 17 }}></span><b>Open Use</b><span>File</span><span>Edit</span><span>Window</span>
+        <span style={{ fontSize: 17 }}></span><b>openuse</b><span>File</span><span>Edit</span><span>Window</span>
         <span style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 8 }}><OUMark size={12} />Fri 6:41 PM</span>
       </div>
       <div style={{ position: 'absolute', left: DOCK_X0 - 10, top: DOCK_Y - 10, width: DOCK.length * 74 + 10, height: 84, borderRadius: 26, background: 'rgba(255,255,255,.18)', boxShadow: 'inset 0 0 0 1px rgba(255,255,255,.28)', display: 'flex', alignItems: 'center', gap: 10, padding: '0 10px' }}>
@@ -1048,17 +1042,9 @@ const OpenUseHome = ({ f }) => {
       <div style={{ position: 'absolute', left: 400, top: 230, width: 800, height: 470, borderRadius: 22, background: '#0e1015', boxShadow: `0 0 0 1px ${on > 0.5 ? 'rgba(129,150,255,.7)' : 'rgba(255,255,255,.14)'}, 0 40px 100px rgba(0,0,0,.6), 0 0 ${120 * on}px rgba(61,92,255,${0.5 * on})` }}>
         {['#ff5f57', '#febc2e', '#28c840'].map((c, i) => <i key={c} style={{ position: 'absolute', left: 20 + i * 20, top: 20, width: 12, height: 12, borderRadius: 6, background: c }} />)}
         <div style={{ position: 'absolute', left: 0, right: 0, top: 86, display: 'flex', justifyContent: 'center' }}><Switch on={Math.min(1, Math.max(0, on))} w={240} h={130} /></div>
-        <div style={{ position: 'absolute', left: 0, right: 0, top: 250, textAlign: 'center', font: `600 54px ${SANS}`, letterSpacing: '-0.04em', color: '#f4f6fb' }}>Open Use</div>
-        <div style={{ position: 'absolute', left: 0, right: 0, top: 350, display: 'flex', justifyContent: 'center', gap: 18 }}>
-          {ids.map((id, i) => {
-            const p = f < ON_AT + 6 + i * 4 ? 0 : pop(f, ON_AT + 6 + i * 4);
-            return (
-              <div key={i} style={{ position: 'relative', opacity: 0.25 + 0.75 * Math.min(1, p), transform: `scale(${0.9 + 0.1 * Math.min(1, p)})` }}>
-                {i === 4 ? <div style={{ width: 56, height: 56, borderRadius: 15, background: '#f2f2f2', display: 'grid', placeItems: 'center' }}><Logo name="openai" size={30} color="#111" /></div> : <AgentMark id={id} size={56} radius={15} />}
-                <i style={{ position: 'absolute', right: -3, top: -3, width: 14, height: 14, borderRadius: 7, background: '#4ade80', boxShadow: '0 0 0 3px #0e1015', opacity: Math.min(1, p) }} />
-              </div>
-            );
-          })}
+        <div style={{ position: 'absolute', left: 0, right: 0, top: 250, textAlign: 'center', font: `600 54px ${SANS}`, letterSpacing: '-0.04em', color: '#f4f6fb' }}>openuse</div>
+        <div style={{ position: 'absolute', left: 0, right: 0, top: 356, display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 14, font: `500 24px ${SANS}`, color: '#f4f6fb', opacity: Math.min(1, Math.max(0, f < ON_AT + 8 ? 0 : sp(f, ON_AT + 8))) }}>
+          <AgentMark id="grokbot" size={40} radius={11} />Grok Bot<span style={{ display: 'flex', alignItems: 'center', gap: 7, font: `500 17px ${MONO}`, color: 'rgba(244,246,251,.45)' }}><CloudGlyph size={17} color="rgba(244,246,251,.45)" />connected</span>
         </div>
       </div>
     </AbsoluteFill>
@@ -1100,7 +1086,7 @@ const ScreenContent = ({ f }) => {
       <div style={{ position: 'absolute', left: win.x, top: win.y, width: win.w, height: 1000 * (1 - fs) + (chromeH + pageH) * fs, borderRadius: 12 * fs, overflow: 'hidden', boxShadow: fs ? `0 30px 80px rgba(0,0,0,${0.5 * fs}), 0 0 0 0.5px rgba(0,0,0,.5)` : 'none', background: '#fff' }}>
         <div style={{ height: chromeH, background: '#f6f6f6', borderBottom: '1px solid #ddd', display: 'flex', alignItems: 'center', gap: 10, padding: '0 16px' }}>
           {['#ff5f57', '#febc2e', '#28c840'].map((c) => <i key={c} style={{ width: 12, height: 12, borderRadius: 6, background: c, display: 'block', opacity: fs }} />)}
-          <div style={{ margin: '0 auto', width: '46%', height: 32, borderRadius: 9, background: '#e9e9ea', font: `400 14px/32px ${APPLE}`, color: '#333', textAlign: 'center' }}>🔒 bellwether.example</div>
+          <div style={{ margin: '0 auto', width: '46%', height: 32, borderRadius: 9, background: '#e9e9ea', font: `400 14px/32px ${APPLE}`, color: '#333', textAlign: 'center' }}>bellwether.example</div>
         </div>
         <div style={{ position: 'absolute', left: 0, top: chromeH, bottom: 0, width: 640 * pageScale, background: '#0b0d12' }} />
         <div style={{ position: 'absolute', left: 0, top: chromeH, width: 1560, height: 852, transform: `scale(${pageScale})`, transformOrigin: '0 0' }}><BookingPage f={f} K={K} /></div>
@@ -1126,7 +1112,7 @@ const ScreenContent = ({ f }) => {
           <div style={{ position: 'absolute', left: 280, right: 20, bottom: 16, height: 38, borderRadius: 19, boxShadow: f >= MS.input && f < MS.send ? 'inset 0 0 0 2px #0a84ff' : 'inset 0 0 0 1px #d4d4d8', font: `400 16px/38px ${APPLE}`, padding: '0 16px', color: typed && f < MS.send ? '#111' : '#a1a1a6', whiteSpace: 'nowrap', overflow: 'hidden' }}>{f < MS.send && typed ? typed : 'iMessage'}</div>
         </div>
       )}
-      {f > 2 && <Cursor x={cur[0]} y={cur[1]} tag="Grok Bot" press={pressAt(f, [K.fri, K.time, K.two, K.name, K.btn, 244, MS.input])} />}
+      {f > 2 && <Cursor x={cur[0]} y={cur[1]} tag={<>Grok Bot<span style={{ opacity: 0.7 }}><CloudGlyph size={18} color="#fff" /></span></>} press={pressAt(f, [K.fri, K.time, K.two, K.name, K.btn, 244, MS.input])} />}
       {f < 0 && <AbsoluteFill style={{ opacity: lerp(f, -10, 0, 1, 0, Easing.linear), transform: `scale(${lerp(f, -10, 0, 1, 1.06)})` }}><OpenUseHome f={f} /></AbsoluteFill>}
     </div>
   );
@@ -1204,67 +1190,188 @@ function keys(f, ks) {
 // laptop-local timeline (L = 0 when the laptop starts rising)
 const SCR = 92;          // L where the agent starts working (screen frame 0)
 const LAP_LEN = 470;     // laptop part length
+// camera [scale, rotY, rotX, tx, ty]
+const lapCam = (L) => keys(L, [
+  [0, [0.6, -26, 16, 0, 60]],
+  [52, [0.6, -26, 16, 0, 60]],
+  [110, [0.72, -14, 11, 10, 92]],    // working distance: whole lid in frame, screen readable
+  [SCR + 160, [0.73, -12, 11, 10, 92]],
+  [SCR + 205, [0.73, -18, 12, 24, 80]], // de-fullscreen: ease back a touch so the desktop reads
+  [SCR + 330, [0.74, -17, 12, 24, 78]],
+  [LAP_LEN, [0.6, -24, 16, 0, 90]],
+]);
+const lapRise = (L) => sp(L, 0, { damping: 24, stiffness: 70 });
+// top centre of the laptop screen in frame coords (it sits on the rotateY axis, so only rotX moves it)
+const screenTop = (L) => {
+  const [S, , rotX, tx, ty] = lapCam(L);
+  const th = (rotX * Math.PI) / 180, py = 1000 - 916 * Math.cos(th), z = -916 * Math.sin(th);
+  const yc = 432 + ((py - 432) * 2600) / (2600 - z);
+  return [960 + tx, 540 + (yc - 540) * S + ty + (1 - lapRise(L)) * 900];
+};
 const LaptopLayer = ({ L }) => {
   const sf = L - SCR;
-  // camera [scale, rotY, rotX, tx, ty]
-  const [S, rotY, rotX, tx, ty] = keys(L, [
-    [0, [0.6, -26, 16, 0, 40]],
-    [52, [0.6, -26, 16, 0, 40]],
-    [104, [0.74, -14, 11, 10, 70]],    // working distance: whole lid in frame, screen readable
-    [SCR + 160, [0.76, -12, 11, 10, 70]],
-    [SCR + 205, [0.76, -20, 12, 30, 40]], // de-fullscreen: ease back so the desktop reads
-    [SCR + 330, [0.78, -18, 12, 30, 36]],
-    [LAP_LEN, [0.52, -30, 20, 0, 70]],
-  ]);
-  const rise = sp(L, 0, { damping: 24, stiffness: 70 });
+  const [S, rotY, rotX, tx, ty] = lapCam(L);
+  const rise = lapRise(L);
   const fadeOut = lerp(L, LAP_LEN - 34, LAP_LEN - 4, 1, 0, Easing.linear);
   const glow = lerp(L, 30, 70, 0, 1);
-  const pillP = sp(L, SCR + 4) * fadeOut;
-  const app = sf < 200 ? 'safari' : 'messages';
   const drift = Math.sin(L / 90) * 1.2;
   return (
     <AbsoluteFill style={{ overflow: 'hidden', opacity: fadeOut }}>
-      <div style={{ position: 'absolute', left: 960 - 900, top: 760, width: 1800, height: 500, borderRadius: '50%', background: `radial-gradient(closest-side, rgba(61,92,255,${0.22 * glow}), transparent)` }} />
+      <div style={{ position: 'absolute', left: 960 - 900, top: 780, width: 1800, height: 500, borderRadius: '50%', background: `radial-gradient(closest-side, rgba(61,92,255,${0.2 * glow}), transparent)` }} />
       <AbsoluteFill style={{ perspective: 2600, perspectiveOrigin: '50% 40%', transform: `translate(${tx}px, ${ty + (1 - rise) * 900}px) scale(${S})`, transformOrigin: '50% 50%' }}>
         <div style={{ position: 'absolute', inset: 0, transformStyle: 'preserve-3d', transform: 'translateY(-60px)' }}>
           <MacBook f={sf} rotY={rotY + drift} rotX={rotX} />
         </div>
       </AbsoluteFill>
-      <div style={{ position: 'absolute', left: '50%', top: 34, transform: `translateX(-50%) translateY(${(1 - pillP) * -30}px)`, opacity: pillP, display: 'flex', alignItems: 'center', gap: 14, padding: '12px 14px 12px 14px', borderRadius: 999, background: 'rgba(14,16,21,.92)', boxShadow: `0 0 0 1px ${C.line2}, 0 20px 50px rgba(0,0,0,.5)`, font: `500 22px ${SANS}`, color: C.text, whiteSpace: 'nowrap', zIndex: 10 }}>
-        <AgentMark id="grokbot" size={32} radius={9} />Grok Bot<span style={{ color: C.faint, font: `500 16px ${MONO}` }}>remote</span>
-        <span style={{ width: 8, height: 8, borderRadius: 4, background: C.accHi, boxShadow: `0 0 ${10 + 6 * Math.sin(L / 4)}px ${C.acc}` }} />
-        <div style={{ transform: 'scale(.5)', margin: -16 }}><DockIcon kind={app} /></div>
+    </AbsoluteFill>
+  );
+};
+
+// ======================================================================
+// Cloud: the "On it." card folds up into Grok Bot, "Any agent, anywhere."
+// and "anywhere." breaks into a soft cloud layer the agents live in.
+// A thin line runs from Grok Bot down into the laptop: outside your Mac, driving it.
+// ======================================================================
+// story-local frames (0 = first frame of the story, card centred)
+const CS = { shrink: 8, shrink1: 38, any: 40, where: 74, burst: 112, agents: 150, lap: 172 };
+const NODE = [960, 128];
+const rnd = (n) => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
+const W1 = 596, W2 = 536, GAP = 34; // approx widths of "Any agent," and "anywhere." at 128px
+const TAG_Y = 560, ANY = 'anywhere.';
+const letterX = (i) => 960 - (W1 + GAP + W2) / 2 + W1 + GAP + ((i + 0.5) * W2) / ANY.length;
+const burstAt = (i) => CS.burst + i * 1.6;
+const PARTS = 20;
+const CLOUD = [[960, 120, 1100, 260, 0.16], [560, 150, 760, 200, 0.11], [1380, 140, 820, 210, 0.11], [260, 110, 620, 170, 0.07], [1680, 120, 640, 180, 0.07], [800, 70, 600, 140, 0.08], [1140, 190, 700, 160, 0.08]];
+const PEERS = [['chatgpt', 'ChatGPT', 650, 166], ['devin', 'Devin', 790, 104], ['capy', 'Capy', 1130, 104], ['manus', 'Manus', 1270, 166]];
+
+const CloudGlyph = ({ size = 18, color = 'currentColor' }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" style={{ display: 'block', flex: 'none' }}><path d="M7.2 18.5h10.2a4.1 4.1 0 0 0 .5-8.17A6 6 0 0 0 6.5 9.3a4.6 4.6 0 0 0 .7 9.2z" fill="none" stroke={color} strokeWidth="1.8" strokeLinejoin="round" /></svg>
+);
+
+const Tagline = ({ s }) => {
+  const a = sp(s, CS.any), b = sp(s, CS.any + 5), w = sp(s, CS.where);
+  const slide = (1 - w) * ((W2 + GAP) / 2);
+  const out = lerp(s, CS.burst + 4, CS.burst + 22, 1, 0);
+  const word = (p) => ({ display: 'inline-block', opacity: p * out, transform: `translateY(${(1 - p) * 50}px)`, filter: `blur(${(1 - p) * 14}px)` });
+  return (
+    <div style={{ position: 'absolute', left: 0, right: 0, top: TAG_Y - 66, display: 'flex', justifyContent: 'center', font: `600 128px/1.04 ${SANS}`, letterSpacing: '-0.045em', color: C.text, whiteSpace: 'nowrap' }}>
+      <div style={{ display: 'flex', gap: GAP, transform: `translateX(${slide}px)` }}>
+        <span style={{ ...word(a), color: C.acc }}>Any</span>
+        <span style={{ ...word(b) }}><span style={{ color: C.acc }}>agent</span>,</span>
+        <span style={{ display: 'inline-block', opacity: w, transform: `translateY(${(1 - w) * 50}px)`, filter: `blur(${(1 - w) * 14}px)` }}>
+          {ANY.split('').map((ch, i) => {
+            const k = lerp(s, burstAt(i), burstAt(i) + 10, 0, 1, Easing.linear);
+            return <span key={i} style={{ display: 'inline-block', opacity: 1 - k, transform: `translateY(${-k * 30}px) scale(${1 + k * 0.15})`, filter: `blur(${k * 10}px)` }}>{ch}</span>;
+          })}
+        </span>
+      </div>
+    </div>
+  );
+};
+
+const Particles = ({ s }) => {
+  if (s < CS.burst) return null;
+  const dots = [];
+  for (let i = 0; i < ANY.length; i++) {
+    for (let k = 0; k < PARTS; k++) {
+      const n = i * PARTS + k;
+      const t0 = burstAt(i) + rnd(n) * 4, t1 = t0 + 40 + rnd(n + 7) * 22;
+      if (s < t0) continue;
+      const t = lerp(s, t0, t1, 0, 1, EASE);
+      const sx = letterX(i) + (rnd(n + 1) - 0.5) * 56, sy = TAG_Y + (rnd(n + 2) - 0.5) * 90;
+      const u = rnd(n + 3) - 0.5, ex = 960 + Math.sign(u) * Math.pow(Math.abs(u) * 2, 1.4) * 720, ey = NODE[1] - 50 + rnd(n + 4) * 110 + Math.abs(u) * 30;
+      const x = sx + (ex - sx) * t + Math.sin(s / 38 + n) * 5 * t + (1 - t) * t * (rnd(n + 5) - 0.5) * 260;
+      const y = sy + (ey - sy) * t;
+      const size = 2.5 + rnd(n + 6) * 5;
+      const o = Math.min(1, (s - t0) / 4) * (1 - t * (0.65 - rnd(n + 8) * 0.3));
+      dots.push(<i key={n} style={{ position: 'absolute', left: x - size / 2, top: y - size / 2, width: size, height: size, borderRadius: '50%', background: '#e6eaff', opacity: o, boxShadow: `0 0 ${6 + size * 2}px rgba(125,147,255,.7)` }} />);
+    }
+  }
+  return <AbsoluteFill>{dots}</AbsoluteFill>;
+};
+
+const CloudLayer = ({ s, L, fade }) => {
+  const shift = L > 0 ? -(lapCam(L)[0] - 0.6) * 160 : 0;
+  const haze = lerp(s, CS.burst + 14, CS.burst + 64, 0, 1);
+  const node = lerp(s, CS.shrink + 20, CS.shrink1 + 2, 0, 1);
+  const lab = sp(s, CS.agents + 10);
+  const dim = L > 0 ? lerp(L, SCR - 10, SCR + 24, 1, 0.45) : 1;
+  return (
+    <AbsoluteFill style={{ opacity: fade, transform: `translateY(${shift}px)` }}>
+      {CLOUD.map(([x, y, w, h, a], i) => (
+        <div key={i} style={{ position: 'absolute', left: x - w / 2 + Math.sin(s / 80 + i * 2) * 14, top: y - h / 2, width: w, height: h, borderRadius: '50%', opacity: haze, background: `radial-gradient(closest-side, rgba(170,184,255,${a}), rgba(110,130,255,${a * 0.35}) 60%, transparent)` }} />
+      ))}
+      <Particles s={s} />
+      {PEERS.map(([id, name, x, y], i) => {
+        const p = sp(s, CS.agents + i * 4);
+        return (
+          <div key={id} style={{ position: 'absolute', left: x - 21, top: y - 21 + (1 - p) * 16, opacity: p * 0.85 * dim, display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+            <AgentIcon id={id} size={42} />
+            <div style={{ position: 'absolute', top: 52, font: `500 14px ${MONO}`, color: C.faint, whiteSpace: 'nowrap' }}>{name}</div>
+          </div>
+        );
+      })}
+      <div style={{ position: 'absolute', left: NODE[0] - 34, top: NODE[1] - 34, opacity: node, transform: `scale(${0.7 + 0.3 * node})` }}>
+        <div style={{ borderRadius: 18, boxShadow: `0 0 0 1px ${C.line2}, 0 0 44px rgba(61,92,255,${0.55 * node})` }}><AgentMark id="grokbot" size={68} radius={18} /></div>
+        <div style={{ position: 'absolute', left: 34, top: 82, transform: 'translateX(-50%)', display: 'flex', alignItems: 'center', gap: 8, font: `500 16px ${MONO}`, color: C.mute, whiteSpace: 'nowrap', opacity: lab }}>Grok Bot<span style={{ color: C.faint }}>·</span><CloudGlyph size={17} color={C.mute} />cloud</div>
       </div>
     </AbsoluteFill>
   );
 };
 
-const SKIP = LAP - 14; // story opens on the Grok Bot card the Opening pulled back to
-// the "On it." Grok Bot card from the Opening flies into the laptop as it rises
-const GrokCard = ({ f }) => {
-  const into = lerp(f, LAP + 2, LAP + 24, 0, 1, Easing.bezier(0.5, 0, 0.8, 0.3));
-  if (into >= 1) return null;
-  const x = 960 + (975 - 960) * into, y = 540 + (430 - 540) * into, s = CARD_S * (1 - into * 0.9);
+// the thin link from Grok Bot in the cloud down into the laptop; pulses travel down it
+const Link = ({ L, fade }) => {
+  if (L < 10) return null;
+  const shift = -(lapCam(L)[0] - 0.6) * 160;
+  const [x0, y0] = [NODE[0], NODE[1] + 66 + shift];
+  const [x1, y1] = screenTop(L);
+  const g = lerp(L, 12, 36, 0, 1, IO);
+  const xe = x0 + (x1 - x0) * g, ye = y0 + (y1 - y0) * g;
+  const live = L > 36;
+  return (
+    <AbsoluteFill style={{ opacity: fade }}>
+      <svg width="1920" height="1080" style={{ position: 'absolute', inset: 0 }}>
+        <line x1={x0} y1={y0} x2={xe} y2={ye} stroke="rgba(61,92,255,.35)" strokeWidth="9" strokeLinecap="round" style={{ filter: 'blur(4px)' }} />
+        <line x1={x0} y1={y0} x2={xe} y2={ye} stroke={C.accHi} strokeWidth="2" strokeLinecap="round" />
+        {live && [0, 1, 2].map((j) => {
+          const t = (((L - 36 + j * 16) % 48) + 48) % 48 / 48;
+          return <circle key={j} cx={x0 + (x1 - x0) * t} cy={y0 + (y1 - y0) * t} r="3.5" fill="#fff" opacity={Math.sin(Math.PI * t)} style={{ filter: 'drop-shadow(0 0 6px #7d93ff)' }} />;
+        })}
+        {live && <circle cx={x1} cy={y1} r={4 + 2 * sp(L, 36)} fill="#fff" style={{ filter: 'drop-shadow(0 0 10px #7d93ff)' }} />}
+      </svg>
+    </AbsoluteFill>
+  );
+};
+
+// the "On it." Grok Bot card from the Opening folds up into the Grok Bot node in the cloud
+const GrokCard = ({ s }) => {
+  const p = lerp(s, CS.shrink, CS.shrink1, 0, 1, IO);
+  if (p >= 1) return null;
+  const x = 960 + (NODE[0] - 960) * p, y = 540 + (NODE[1] - 540) * p, sc = CARD_S * Math.pow(0.06 / CARD_S, p);
   return (
     <AbsoluteFill>
-      <div style={{ position: 'absolute', left: 0, top: 0, width: W, height: H, transformOrigin: '0 0', transform: `translate(${x - (W / 2) * s}px, ${y - (H / 2) * s}px) scale(${s})`, opacity: into > 0.8 ? lerp(into, 0.8, 1, 1, 0, Easing.linear) : 1 }}>
+      <div style={{ position: 'absolute', left: 0, top: 0, width: W, height: H, transformOrigin: '0 0', transform: `translate(${x - (W / 2) * sc}px, ${y - (H / 2) * sc}px) scale(${sc})`, opacity: lerp(p, 0.55, 0.95, 1, 0, Easing.linear), borderRadius: 24, overflow: 'hidden' }}>
         <GrokBotUI refuse={ONIT} />
       </div>
     </AbsoluteFill>
   );
 };
 const StoryScene = () => {
-  const f = useCurrentFrame() + SKIP;
-  const L = f - LAP;
+  const s = useCurrentFrame();
+  const L = s - CS.lap;
+  const fade = L > 0 ? lerp(L, LAP_LEN - 34, LAP_LEN - 4, 1, 0, Easing.linear) : 1;
   return (
     <AbsoluteFill>
       {L > -2 && <LaptopLayer L={Math.max(0, L)} />}
-      <GrokCard f={f} />
+      <CloudLayer s={s} L={L} fade={fade} />
+      <Link L={L} fade={fade} />
+      {s < CS.burst + 30 && <Tagline s={s} />}
+      <GrokCard s={s} />
     </AbsoluteFill>
   );
 };
 
-const STORY_LEN = LAP + LAP_LEN - SKIP;
+const STORY_LEN = CS.lap + LAP_LEN;
 const STORY_AT = OPEN_LEN - 1;
 const SCENES = [
   // [from, dur, Scene, inF, outF]
