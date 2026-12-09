@@ -868,6 +868,7 @@ async function refreshPermissions(opts) {
       x11: !!r.x11,
       uinput: !!r.uinput,
       capabilities: r.capabilities || {},
+      detail: r.accessibilityDetail || '',
       hint: linuxHint(r),
     };
     return permissions;
@@ -885,16 +886,29 @@ async function refreshPermissions(opts) {
   return permissions;
 }
 
-// What is missing, in the terms the owner can act on. One line, copy-pasteable.
+// What is missing, in the terms the owner can act on: one line, copy-pasteable, and it
+// must not name a step that is already done. The probe's own error is appended when the
+// cause is not one of the known ones.
 function linuxHint(r) {
+  if (!r) return '';
   const missing = [];
-  if (!r || !r.accessibility) {
-    missing.push('install at-spi2-core and turn on toolkit accessibility for your user (gsettings set org.gnome.desktop.interface toolkit-accessibility true)');
+  const detail = String(r.detail || '');
+  if (!r.accessibility) {
+    if (r.session === 'none' || /no session bus|no X display/i.test(detail)) {
+      missing.push('run Open Use inside your logged-in desktop session, not from a bare SSH shell or a service');
+    } else if (/at-spi|a11y|not found|not activatable/i.test(detail)) {
+      missing.push('install the accessibility bus (sudo apt install at-spi2-core), then log out and back in');
+    } else if (/toolkit-accessibility/i.test(detail)) {
+      missing.push('turn on toolkit accessibility (gsettings set org.gnome.desktop.interface toolkit-accessibility true)');
+    } else {
+      missing.push('make the accessibility bus reachable — try: gdbus call --session --dest org.a11y.Bus --object-path /org/a11y/bus --method org.a11y.Bus.GetAddress');
+    }
+    if (detail && !/^(ok|env)$/.test(detail)) missing.push(`bus said: ${detail.slice(0, 160)}`);
   }
-  if (r && r.session === 'wayland' && !r.uinput) {
+  if (r.session === 'wayland' && !r.uinput) {
     missing.push('on Wayland, native apps only take clicks through /dev/uinput — add yourself to the input group (sudo usermod -aG input $USER) and log back in');
   }
-  if (r && r.backend === 'none') {
+  if (r.backend === 'none') {
     missing.push('let the app reach your display: run it inside your desktop session (DISPLAY=:0 for X11)');
   }
   return missing.length ? `To let agents control this computer: ${missing.join('; ')}.` : '';

@@ -505,7 +505,7 @@ function permStep() {
         <div class="d">${ok ? 'Allowed' : wait ? waitText : d}</div>
         ${wait && which === 'screen' ? `<div class="perm-help">Turned it on and still waiting? <button class="link" data-act="restart">Reopen Open Use</button></div>` : ''}
       </div>
-      ${ok ? `<span class="perm-done">${icon('check', 14)} Done</span>` : wait && which === 'appManagement' ? `<button class="btn sm ghost" data-act="grant" data-which="${which}">Open again</button><button class="btn sm primary" data-act="appmgmt-done">I turned it on</button>` : wait ? `<span class="perm-spin"><span class="spinner"></span>Waiting…</span><button class="btn sm ghost" data-act="grant" data-which="${which}">Open again</button>` : `<button class="btn ${required ? 'primary' : ''}" data-act="grant" data-which="${which}">Allow</button>`}
+      ${ok ? `<span class="perm-done">${icon('check', 14)} Done</span>` : wait && which === 'appManagement' ? `<button class="btn sm ghost" data-act="grant" data-which="${which}">Open again</button><button class="btn sm primary" data-act="appmgmt-done">I turned it on</button>` : wait ? `<span class="perm-spin"><span class="spinner"></span>Waiting…</span><button class="btn sm ghost" data-act="grant" data-which="${which}">Open again</button>` : `<button class="btn ${required ? 'primary' : ''}" data-act="grant" data-which="${which}">${mac ? 'Allow' : 'Check'}</button>`}
     </div>`;
   }).join('');
   const mac = isMac();

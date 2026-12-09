@@ -795,11 +795,29 @@ static int uinput_writable(void) {
     return access(dev, W_OK) == 0;
 }
 
-static int atspi_present(void) {
+// The accessibility bus is created on demand by at-spi-bus-launcher, so asking whether
+// its name is already owned answers the wrong question: dormant is normal. Ask the bus
+// service for its address instead - that activates it when needed, and fails only when
+// accessibility is genuinely unavailable. `detail` carries the reason for the UI.
+static int atspi_present(char *detail, size_t cap) {
+    if (detail && cap) detail[0] = 0;
     if (getenv("AT_SPI_BUS_ADDRESS") && *getenv("AT_SPI_BUS_ADDRESS")) return 1;
-    char out[256];
-    if (run_cmd("gdbus call --session --dest org.freedesktop.DBus --method org.freedesktop.DBus.NameHasOwner org.a11y.Bus 2>/dev/null", out, sizeof out, 800) != 0) return -1;
-    return strstr(out, "true") ? 1 : 0;
+    if (!getenv("DBUS_SESSION_BUS_ADDRESS") || !*getenv("DBUS_SESSION_BUS_ADDRESS")) {
+        if (detail && cap) snprintf(detail, cap, "no session bus");
+        return 0;
+    }
+    char out[512];
+    int st = run_cmd("gdbus call --session --dest org.a11y.Bus --object-path /org/a11y/bus "
+                     "--method org.a11y.Bus.GetAddress 2>&1",
+                     out, sizeof out, 2000);
+    if (st == 0 && strstr(out, "unix:")) return 1;
+    if (detail && cap) {
+        // Keep it to one line; gdbus errors are multi-line and the UI has no room.
+        char *nl = strchr(out, '\n');
+        if (nl) *nl = 0;
+        snprintf(detail, cap, "%s", out[0] ? out : "the accessibility bus did not answer");
+    }
+    return 0;
 }
 
 static int session_locked(void) {
@@ -891,17 +909,21 @@ int main(int argc, char **argv) {
 
         if (!strcmp(op, "status")) {
             int uinput = uinput_writable();
-            int ax = atspi_present();
+            char axdetail[256] = "";
+            int ax = atspi_present(axdetail, sizeof axdetail);
             int wl = is_wayland_session();
             int x_ok = dpy != NULL;
             Backend b = pick_backend();
             const char *bn = b == B_X11 ? "x11" : b == B_UINPUT ? "uinput" : "none";
-            char extra[512];
+            char axesc[520];
+            json_escape(axdetail, axesc, sizeof axesc);
+            char extra[1024];
             snprintf(extra, sizeof extra,
-                     ",\"accessibility\":%s,\"screenRecording\":%s,\"automation\":false,"
+                     ",\"accessibility\":%s,\"accessibilityDetail\":\"%s\","
+                     "\"screenRecording\":%s,\"automation\":false,"
                      "\"session\":\"%s\",\"backend\":\"%s\",\"x11\":%s,\"uinput\":%s,"
                      "\"capabilities\":{\"windowList\":%s,\"focus\":%s,\"idle\":true,\"restoreCursor\":%s,\"unicodeType\":%s}",
-                     ax == 1 ? "true" : "false",
+                     ax == 1 ? "true" : "false", axesc,
                      (x_ok || wl) ? "true" : "false",
                      wl ? "wayland" : (x_ok ? "x11" : "none"),
                      bn, x_ok ? "true" : "false", uinput ? "true" : "false",
