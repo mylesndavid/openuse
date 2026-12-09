@@ -475,7 +475,7 @@ async function pushState() {
       lastSig = sig;
       pushToRenderer('state', s);
     }
-    if (config.enabled !== lastTrayOn) { lastTrayOn = config.enabled; updateTray(); }
+    updateTray(); // rebuilds only when something shown in the menus changed
   } finally {
     pushing = false;
     if (pushAgain) { pushAgain = false; pushState(); }
@@ -564,22 +564,96 @@ function notify(title, body) {
   if (Notification.isSupported()) new Notification({ title, body, silent: true }).show();
 }
 
-// ---------------- Tray ----------------
+// ---------------- Menus (menu bar icon + app menu) ----------------
+function invitePromptText(inv) {
+  const origin = inv.url.replace(/\/claim\/.*$/, '');
+  return `Connect yourself to my computer with Open Use, so you can see my screen and use my apps and browser.
+
+1. Pick a short name for yourself (like "Claude Code" or "Devin").
+2. Claim your key. This link works once and expires in 1 hour:
+   curl -s -X POST ${inv.url} -H "Content-Type: application/json" -d '{"name":"YOUR NAME"}'
+3. The response has "key". It is shown only once: save it right away as a secret (OPEN_USE_KEY).
+4. Add the MCP server ${origin}/mcp with the header "Authorization: Bearer <key>". The response includes the exact Claude Code command and JSON config.
+5. Check it works: call list_computers, then screenshot.
+
+Full guide (reading it doesn't use up the link): ${inv.url}
+Terminal shortcut: curl -fsSL ${origin}/setup.sh | sh -s -- ${inv.code} "YOUR NAME"`;
+}
+async function quickInvite() {
+  if (config.server.mode !== 'cloud') { openWindow('new-key'); return; }
+  try {
+    const inv = await api('POST', '/api/invites', {});
+    clipboard.writeText(invitePromptText(inv));
+    notify('Setup prompt copied', 'Paste it into any agent. It sets itself up and names itself. The link works once.');
+  } catch (err) {
+    notify('Couldn’t create an invite', err.message);
+  }
+}
+function openWindow(view) {
+  if (!win) return;
+  win.show(); win.focus(); app.focus({ steal: true });
+  if (view) win.webContents.executeJavaScript(`window.__go && window.__go(${JSON.stringify(view)})`).catch(() => {});
+}
+const agoText = (t) => {
+  const s = Math.max(0, Math.round((Date.now() - t) / 1000));
+  return s < 60 ? 'just now' : s < 3600 ? `${Math.floor(s / 60)}m ago` : s < 86400 ? `${Math.floor(s / 3600)}h ago` : `${Math.floor(s / 86400)}d ago`;
+};
+function menuItems({ forTray }) {
+  const on = config.enabled;
+  const until = on && config.enabledUntil ? ` until ${new Date(config.enabledUntil).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}` : '';
+  const conn = link.status === 'online' ? (config.server.mode === 'cloud' ? 'Connected to openuse.sh' : config.server.mode === 'builtin' ? 'This Mac only' : 'Connected to your server') : (link.error || 'Connecting…');
+  const tokens = (lastGood.tokens || []).slice().sort((a, b) => (b.lastUsedAt || 0) - (a.lastUsedAt || 0));
+  const last = (lastGood.activity || []).filter((a) => a.computerId === config.deviceId).slice(-1)[0];
+  const perms = !permissions.accessibility || !permissions.screenRecording;
+  return [
+    { label: on ? `Use is on${until}` : 'Use is off', enabled: false },
+    { label: conn + (last ? ` · last: ${last.agent} ${agoText(last.at)}` : ''), enabled: false },
+    ...(perms ? [{ label: 'Permissions needed…', click: () => openWindow('ob1') }] : []),
+    { type: 'separator' },
+    { label: on ? 'Turn off' : 'Turn on', accelerator: on ? KILL_SHORTCUT : undefined, click: () => setEnabled(!on) },
+    ...(on ? [] : [{
+      label: 'Turn on for',
+      submenu: [[15, '15 minutes'], [60, '1 hour'], [240, '4 hours']].map(([m, l]) => ({ label: l, click: () => setEnabled(true, { minutes: m }) })),
+    }]),
+    { type: 'separator' },
+    { label: 'Connect agent (copy setup prompt)', accelerator: forTray ? undefined : 'CmdOrCtrl+Shift+C', click: () => quickInvite() },
+    { label: 'New agent key…', click: () => openWindow('new-key') },
+    {
+      label: `Agents${tokens.length ? ` (${tokens.length})` : ''}`,
+      submenu: tokens.length
+        ? [...tokens.slice(0, 12).map((t) => ({ label: `${t.name}  ·  ${t.lastUsedAt ? 'used ' + agoText(t.lastUsedAt) : 'not used yet'}`, click: () => openWindow('agents') })), { type: 'separator' }, { label: 'Manage agents…', click: () => openWindow('agents') }]
+        : [{ label: 'No agents yet', enabled: false }, { label: 'Connect agent (copy setup prompt)', click: () => quickInvite() }],
+    },
+    { label: 'Activity…', click: () => openWindow('activity') },
+    { type: 'separator' },
+    ...(forTray ? [{ label: 'Open Open Use', click: () => openWindow() }, { label: 'Settings…', click: () => openWindow('settings') }, { type: 'separator' }, { label: 'Quit Open Use', role: 'quit' }] : []),
+  ];
+}
+let lastMenuSig = '';
 function updateTray() {
-  if (!tray) return;
-  tray.setImage(trayIcon(config.enabled));
-  tray.setToolTip(config.enabled ? 'Open Use — Use is on' : 'Open Use — Use is off');
-  tray.setContextMenu(
-    Menu.buildFromTemplate([
-      { label: config.enabled ? 'Use is on' : 'Use is off', enabled: false },
-      { label: config.enabled ? 'Turn off' : 'Turn on', accelerator: config.enabled ? KILL_SHORTCUT : undefined, click: () => setEnabled(!config.enabled) },
-      { label: 'Turn on for 1 hour', visible: !config.enabled, click: () => setEnabled(true, { minutes: 60 }) },
-      { type: 'separator' },
-      { label: 'Open Open Use', click: () => { win.show(); win.focus(); } },
-      { type: 'separator' },
-      { label: 'Quit', role: 'quit' },
-    ])
-  );
+  const tokens = (lastGood.tokens || []).map((t) => [t.id, t.name, t.lastUsedAt]);
+  const last = (lastGood.activity || []).slice(-1)[0];
+  const sig = JSON.stringify([config.enabled, config.enabledUntil, link.status, link.error, config.server.mode, tokens, last && [last.agent, Math.floor((Date.now() - last.at) / 60000)], permissions.accessibility, permissions.screenRecording]);
+  if (sig === lastMenuSig) return;
+  lastMenuSig = sig;
+  if (tray) {
+    tray.setImage(trayIcon(config.enabled));
+    tray.setToolTip(config.enabled ? 'Open Use: Use is on' : 'Open Use: Use is off');
+    tray.setContextMenu(Menu.buildFromTemplate(menuItems({ forTray: true })));
+  }
+  Menu.setApplicationMenu(Menu.buildFromTemplate([
+    { role: 'appMenu' },
+    { role: 'editMenu' },
+    { label: 'Use', submenu: menuItems({ forTray: false }) },
+    { label: 'View', submenu: [
+      { label: 'Computers', accelerator: 'CmdOrCtrl+1', click: () => openWindow('computer') },
+      { label: 'Agents', accelerator: 'CmdOrCtrl+2', click: () => openWindow('agents') },
+      { label: 'Activity', accelerator: 'CmdOrCtrl+3', click: () => openWindow('activity') },
+      { label: 'Settings', accelerator: 'CmdOrCtrl+,', click: () => openWindow('settings') },
+      { type: 'separator' }, { role: 'reload' }, { role: 'toggleDevTools', visible: DEV },
+    ] },
+    { role: 'windowMenu' },
+  ]));
 }
 function trayIcon(on) {
   const file = path.join(ASSETS, on ? 'trayOnTemplate.png' : 'trayTemplate.png');
@@ -694,7 +768,6 @@ app.whenReady().then(async () => {
   updateDockIcon();
   for (const ev of ['display-added', 'display-removed', 'display-metrics-changed']) screen.on(ev, () => createOverlay());
   tray = new Tray(trayIcon(config.enabled));
-  tray.on('click', () => tray.popUpContextMenu());
   updateTray();
 
   globalShortcut.register(KILL_SHORTCUT, () => {
@@ -764,6 +837,7 @@ app.whenReady().then(async () => {
         fs.writeFileSync(path.join(dir, `${view}.png`), img.toPNG());
         await win.webContents.executeJavaScript(`window.__go && window.__go('close-modal')`).catch(() => {});
       }
+      if (process.env.OPEN_USE_MENU) { lastMenuSig = ''; updateTray(); const dump = (items, d = 0) => items.map((i) => '  '.repeat(d) + (i.type === 'separator' ? '—' : i.label) + (i.submenu ? '\n' + dump(i.submenu.items, d + 1) : '')).join('\n'); fs.writeFileSync(path.join(dir, 'menu.txt'), dump(Menu.getApplicationMenu().items.find((i) => i.label === 'Use').submenu.items)); }
       if (!process.env.OPEN_USE_KEEP) { app.isQuitting = true; app.quit(); }
     }, Number(process.env.OPEN_USE_CAPTURE_DELAY || 3500));
   }
