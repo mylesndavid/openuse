@@ -77,8 +77,8 @@ const Words = ({ text, start = 0, size = 120, accent = [], weight = 600, color =
   );
 };
 
-const Cursor = ({ x, y, tag, press, user }) => (
-  <div style={{ position: 'absolute', left: x, top: y, zIndex: 50, pointerEvents: 'none' }}>
+const Cursor = ({ x, y, tag, press, user, scale = 1 }) => (
+  <div style={{ position: 'absolute', left: x, top: y, zIndex: 50, pointerEvents: 'none', transform: `scale(${scale})`, transformOrigin: '0 0' }}>
     <svg width="34" height="34" viewBox="0 0 24 24" style={{ transform: `scale(${press ? 0.82 : 1})`, transformOrigin: '3px 3px', filter: 'drop-shadow(0 4px 10px rgba(0,0,0,.45))' }}>
       <path d="M4 2.5l15 9.2-6.6 1.4L9 19.7z" fill={user ? '#fff' : '#0b0d12'} stroke={user ? '#0b0d12' : '#fff'} strokeWidth="1.5" strokeLinejoin="round" />
     </svg>
@@ -1099,7 +1099,7 @@ const ScreenContent = ({ f }) => {
           <div style={{ position: 'absolute', left: 280, right: 20, bottom: 16, height: 38, borderRadius: 19, boxShadow: f >= MS.input && f < MS.send ? 'inset 0 0 0 2px #0a84ff' : 'inset 0 0 0 1px #d4d4d8', font: `400 16px/38px ${APPLE}`, padding: '0 16px', color: typed && f < MS.send ? '#111' : '#a1a1a6', whiteSpace: 'nowrap', overflow: 'hidden' }}>{f < MS.send && typed ? typed : 'iMessage'}</div>
         </div>
       )}
-      {f > 2 && <Cursor x={cur[0]} y={cur[1]} tag={<>Grok Bot<span style={{ opacity: 0.7 }}><CloudGlyph size={18} color="#fff" /></span></>} press={pressAt(f, [K.fri, K.time, K.two, K.name, K.btn, 244, MS.input])} />}
+      {f > 2 && <Cursor x={cur[0]} y={cur[1]} tag={<><Img src={staticFile('agents/grokbot.png')} style={{ width: 26, height: 26, borderRadius: 7, display: 'block', marginLeft: -5, boxShadow: '0 0 0 1.5px rgba(255,255,255,.85)' }} />Grok Bot</>} scale={1.6} press={pressAt(f, [K.fri, K.time, K.two, K.name, K.btn, 244, MS.input])} />}
       {f < 0 && <AbsoluteFill style={{ opacity: lerp(f, -10, 0, 1, 0, Easing.linear), transform: `scale(${lerp(f, -10, 0, 1, 1.06)})` }}><OpenUseHome f={f} /></AbsoluteFill>}
     </div>
   );
@@ -1127,6 +1127,8 @@ const MacBook = ({ f, rotY, rotX }) => {
         <div style={{ position: 'absolute', left: BEZ, top: TOP, width: sw, height: sh, borderRadius: '12px 12px 4px 4px', overflow: 'hidden', background: '#000' }}>
           <div style={{ width: 1600, height: 1000, transform: `scale(${sc})`, transformOrigin: '0 0' }}><ScreenContent f={f} /></div>
           <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(118deg, rgba(255,255,255,.10) 0%, rgba(255,255,255,.03) 28%, transparent 42%)', pointerEvents: 'none' }} />
+          {/* agent-in-control ring: soft blue glow around the screen edge while Grok Bot drives */}
+          <div style={{ position: 'absolute', inset: 0, borderRadius: '12px 12px 4px 4px', pointerEvents: 'none', opacity: lerp(f, 0, 18, 0, 1) * (0.88 + 0.12 * Math.sin(f / 14)), boxShadow: 'inset 0 0 0 4px rgba(92,124,255,.95), inset 0 0 28px 8px rgba(61,92,255,.55), inset 0 0 90px 10px rgba(61,92,255,.22)' }} />
         </div>
         {/* notch */}
         <div style={{ position: 'absolute', left: LW / 2 - 92, top: TOP - 1, width: 184, height: 30, background: '#050506', borderRadius: '0 0 14px 14px' }}><i style={{ position: 'absolute', left: 86, top: 9, width: 11, height: 11, borderRadius: 6, background: 'radial-gradient(circle at 40% 40%, #2a3350, #07080c 70%)' }} /></div>
