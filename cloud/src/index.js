@@ -14,7 +14,8 @@ import toolsModule from '../../server/src/tools.js';
 
 const { TOOLS, toolsFor, validateArgs, INSTRUCTIONS } = toolsModule;
 const VERSION = '0.2.0';
-const BUILD = '2026-12-08b';
+const BUILD = '2026-12-09a';
+const REPO = 'https://github.com/mylesndavid/openuse';
 const CALL_TIMEOUT_MS = 90_000;
 const ALPHABET = 'abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
@@ -54,6 +55,10 @@ export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
+
+    // Stable links: the latest signed DMG on GitHub Releases, and the repo.
+    if (url.pathname === '/download' || url.pathname === '/download/') return Response.redirect(`${REPO}/releases/latest/download/openuse-mac.dmg`, 302);
+    if (url.pathname === '/github') return Response.redirect(REPO, 302);
 
     if (url.pathname === '/health') return json({ name: 'open-use', version: VERSION, build: BUILD, edge: req.cf?.colo });
 

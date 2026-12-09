@@ -10,6 +10,8 @@ const on = (channel) => (fn) => {
 
 contextBridge.exposeInMainWorld('ou', {
   state: () => ipcRenderer.invoke('state'),
+  checkUpdates: () => ipcRenderer.invoke('check-updates'),
+  installUpdate: () => ipcRenderer.invoke('install-update'),
   setEnabled: (on, minutes) => ipcRenderer.invoke('set-enabled', on, minutes),
   setCapability: (name, on) => ipcRenderer.invoke('set-capability', name, on),
   setOverlay: (on) => ipcRenderer.invoke('set-overlay', on),

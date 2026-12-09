@@ -498,6 +498,46 @@ function scheduleRemotePush() {
   remoteTimer = setTimeout(pushState, 150);
 }
 
+// ---- Updates: signed builds on GitHub Releases (latest-mac.yml + openuse-mac.zip) ----
+const UPDATE_FEED = 'https://github.com/mylesndavid/openuse/releases/latest/download';
+let update = { status: 'idle' }; // idle | checking | none | downloading | ready | error
+let autoUpdater = null;
+function setUpdate(u) { update = { ...update, ...u }; lastMenuSig = ''; updateTray(); pushState(); }
+function setupUpdates() {
+  if (!app.isPackaged) return;
+  try { ({ autoUpdater } = require('electron-updater')); } catch { return; }
+  autoUpdater.setFeedURL({ provider: 'generic', url: UPDATE_FEED });
+  autoUpdater.autoDownload = true;
+  autoUpdater.autoInstallOnAppQuit = true;
+  autoUpdater.logger = null;
+  autoUpdater.on('checking-for-update', () => setUpdate({ status: 'checking', error: null }));
+  autoUpdater.on('update-not-available', () => setUpdate({ status: 'none', checkedAt: Date.now() }));
+  autoUpdater.on('update-available', (i) => setUpdate({ status: 'downloading', version: i.version, progress: 0 }));
+  autoUpdater.on('download-progress', (p) => { if (Math.round(p.percent) % 10 === 0) setUpdate({ progress: Math.round(p.percent) }); });
+  autoUpdater.on('update-downloaded', (i) => {
+    const manual = update.manual;
+    setUpdate({ status: 'ready', version: i.version });
+    notify(`Open Use ${i.version} is ready`, manual ? 'Restart to update now.' : 'It installs when you quit, or choose Restart to Update in the menu.');
+  });
+  autoUpdater.on('error', (err) => setUpdate({ status: 'error', error: String(err && err.message || err).split('\n')[0].slice(0, 160) }));
+  setTimeout(() => checkForUpdates(false), 8000);
+  setInterval(() => checkForUpdates(false), 4 * 3600_000);
+}
+function checkForUpdates(manual) {
+  if (!autoUpdater) { if (manual) notify('Updates', app.isPackaged ? 'Updates aren’t available in this build.' : 'Dev build: updates are off.'); return; }
+  if (update.status === 'ready') return installUpdate();
+  if (update.status === 'checking' || update.status === 'downloading') return;
+  update.manual = !!manual;
+  autoUpdater.checkForUpdates().then((r) => {
+    if (manual && (!r || !r.isUpdateAvailable)) notify('You’re up to date', `Open Use ${app.getVersion()} is the latest version.`);
+  }).catch(() => {});
+}
+function installUpdate() {
+  if (!autoUpdater || update.status !== 'ready') return;
+  app.isQuitting = true;
+  setImmediate(() => autoUpdater.quitAndInstall(false, true));
+}
+
 let lastGood = { devices: [], tokens: [], activity: [] };
 let fetchFails = 0;
 async function snapshotState() {
@@ -542,6 +582,8 @@ async function snapshotState() {
     shortcut: '⌘⇧esc',
     onboarded: !!config.onboarded,
     ownCursor: config.ownCursor !== false,
+    version: app.getVersion(),
+    update: { status: update.status, version: update.version, progress: update.progress, error: update.error },
   };
 }
 
@@ -707,14 +749,17 @@ function menuItems({ forTray }) {
     },
     { label: 'Activity…', click: () => openWindow('activity') },
     { type: 'separator' },
-    ...(forTray ? [{ label: 'Open Open Use', click: () => openWindow() }, { label: 'Settings…', click: () => openWindow('settings') }, { type: 'separator' }, { label: 'Quit Open Use', role: 'quit' }] : []),
+    update.status === 'ready'
+      ? { label: `Restart to Update (${update.version})`, click: () => installUpdate() }
+      : { label: update.status === 'checking' ? 'Checking for Updates…' : update.status === 'downloading' ? `Downloading ${update.version || 'update'}…` : 'Check for Updates…', enabled: update.status !== 'checking' && update.status !== 'downloading', click: () => checkForUpdates(true) },
+    ...(forTray ? [{ type: 'separator' }, { label: 'Open Open Use', click: () => openWindow() }, { label: 'Settings…', click: () => openWindow('settings') }, { type: 'separator' }, { label: 'Quit Open Use', role: 'quit' }] : []),
   ];
 }
 let lastMenuSig = '';
 function updateTray() {
   const tokens = (lastGood.tokens || []).map((t) => [t.id, t.name, t.lastUsedAt]);
   const last = (lastGood.activity || []).slice(-1)[0];
-  const sig = JSON.stringify([config.enabled, config.enabledUntil, link.status, link.error, config.server.mode, tokens, last && [last.agent, Math.floor((Date.now() - last.at) / 60000)], permissions.accessibility, permissions.screenRecording]);
+  const sig = JSON.stringify([config.enabled, config.enabledUntil, link.status, link.error, config.server.mode, tokens, last && [last.agent, Math.floor((Date.now() - last.at) / 60000)], permissions.accessibility, permissions.screenRecording, update.status, update.version]);
   if (sig === lastMenuSig) return;
   lastMenuSig = sig;
   if (tray) {
@@ -803,6 +848,8 @@ ipcMain.handle('create-invite', async (_e, body) => {
   return api('POST', '/api/invites', body || {});
 });
 ipcMain.handle('finish-onboarding', () => { config.onboarded = true; saveConfig(); pushState(); });
+ipcMain.handle('check-updates', () => checkForUpdates(true));
+ipcMain.handle('install-update', () => installUpdate());
 ipcMain.handle('restart-app', () => { app.relaunch(); app.isQuitting = true; app.exit(0); });
 ipcMain.handle('set-server', async (_e, s) => {
   if (s.mode === 'remote') {
@@ -862,6 +909,7 @@ app.whenReady().then(async () => {
     else offTimer = setTimeout(() => setEnabled(false, { reason: 'Timer ended' }), left);
   }
 
+  setupUpdates();
   await refreshPermissions();
   await connect();
   setInterval(pushState, 5000);

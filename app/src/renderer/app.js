@@ -415,6 +415,13 @@ function settingsView() {
       ${s.mode === 'builtin' && !s.shareOnNetwork ? `<div class="note" style="padding-bottom:12px">${icon('alert', 13)} Turn on “Let agents on other devices connect” first.</div>` : ''}
     </div>
 
+    <h2>Updates</h2>
+    <div class="card">
+      ${(() => { const u = S.update || {}; const d = u.status === 'ready' ? `Version ${esc(u.version)} is downloaded.` : u.status === 'downloading' ? `Downloading ${esc(u.version || 'update')}${u.progress ? ` · ${u.progress}%` : ''}…` : u.status === 'checking' ? 'Checking…' : u.status === 'error' ? `Couldn’t check: ${esc(u.error || 'unknown error')}` : u.status === 'none' ? 'You’re up to date. Updates install by themselves.' : 'Updates download by themselves and install when you quit.';
+        const b = u.status === 'ready' ? '<button class="btn primary" data-act="install-update">Restart to update</button>' : `<button class="btn" data-act="check-updates" ${u.status === 'checking' || u.status === 'downloading' ? 'disabled' : ''}>Check for updates</button>`;
+        return `<div class="row"><div class="tile">${icon('download')}</div><div class="grow"><div class="t">Open Use ${esc(S.version || '')}</div><div class="d">${d}</div></div>${b}</div>`; })()}
+    </div>
+
     <h2>Safety</h2>
     <div class="card">
       <div class="row"><div class="tile">${icon('power')}</div><div class="grow"><div class="t">Stop instantly</div><div class="d">Turns Use off from anywhere, even mid-action</div></div>${stopKeys(true)}</div>
@@ -681,6 +688,8 @@ root.addEventListener('click', async (e) => {
         return;
       }
       case 'restart': return window.ou.restart();
+      case 'check-updates': return window.ou.checkUpdates();
+      case 'install-update': return window.ou.installUpdate();
       case 'appmgmt-done': await window.ou.permissions('appManagement:done'); delete ui.waiting.appManagement; S.permissions.appManagement = true; toast('App Management allowed'); render.force = true; return render();
       case 'own-cursor': await window.ou.setOwnCursor(!S.ownCursor); return;
       case 'quick-invite': {

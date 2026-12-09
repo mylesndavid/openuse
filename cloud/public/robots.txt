@@ -1,0 +1,6 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /claim/
+
+Sitemap: https://openuse.sh/sitemap.xml
