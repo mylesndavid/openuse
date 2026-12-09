@@ -24,6 +24,9 @@ contextBridge.exposeInMainWorld('ou', {
   copy: (text) => ipcRenderer.invoke('copy', text),
   openExternal: (url) => ipcRenderer.invoke('open-external', url),
   testDesktop: () => ipcRenderer.invoke('test-desktop'),
+  finishOnboarding: () => ipcRenderer.invoke('finish-onboarding'),
+  restart: () => ipcRenderer.invoke('restart-app'),
   onState: on('state'),
+  onPermGranted: on('perm-granted'),
   onLocalActivity: on('activity:local'),
 });

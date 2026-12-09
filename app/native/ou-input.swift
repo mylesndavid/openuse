@@ -245,7 +245,18 @@ while let line = readLine() {
         case "windows":
             reply(id, true, ["windows": windows()])
         case "frontmost":
-            let app = NSWorkspace.shared.frontmostApplication
+            // NSWorkspace.frontmostApplication goes stale in a run-loop-less helper,
+            // so read the front-most normal window from the window server instead.
+            var app: NSRunningApplication? = nil
+            if let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] {
+                for w in list where (w[kCGWindowLayer as String] as? Int) == 0 {
+                    if let pid = w[kCGWindowOwnerPID as String] as? pid_t, let a = NSRunningApplication(processIdentifier: pid), a.activationPolicy == .regular {
+                        app = a
+                        break
+                    }
+                }
+            }
+            if app == nil { RunLoop.current.run(until: Date()); app = NSWorkspace.shared.frontmostApplication }
             reply(id, true, ["app": app?.localizedName ?? "", "bundleId": app?.bundleIdentifier ?? ""])
         default:
             reply(id, false, ["error": "Unknown op \(op)"])

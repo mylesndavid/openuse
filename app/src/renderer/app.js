@@ -14,6 +14,9 @@ const ui = {
   ownerKey: null,
   serverDraft: null,
   testShot: null,
+  ob: 0, // onboarding step
+  obOpen: false, // reopened from the dashboard
+  waiting: {}, // permission -> true after the user clicked Allow
 };
 
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -158,7 +161,7 @@ function permissionsCard() {
   const row = (ok, ic, t, d, which) => `<div class="row">
       <div class="tile">${icon(ic)}</div>
       <div class="grow"><div class="t">${t}</div><div class="d">${d}</div></div>
-      ${ok ? `<span class="ok">${icon('check', 14)} Allowed</span>` : `<button class="btn sm" data-act="grant" data-which="${which}">Allow…</button>`}
+      ${ok ? `<span class="ok">${icon('check', 14)} Allowed</span>` : ui.waiting[which] ? `<span class="perm-spin"><span class="spinner"></span>Waiting…</span>` : `<button class="btn sm" data-act="grant" data-which="${which}">Allow…</button>`}
     </div>`;
   return `<div class="card">
     <div class="card-h">macOS permissions <span class="aside">${p.accessibility && p.screenRecording ? 'All set' : 'Needed for desktop control'}</span></div>
@@ -228,12 +231,12 @@ function heroAgents() {
   return `<button class="btn sm ghost" data-act="view" data-view="agents" style="gap:10px"><span class="stack">${keys.map((t) => aico(agentFor(t.name), 24)).join('')}</span>${S.tokens.length} connected</button>`;
 }
 
-function agentWall(limit) {
+function agentWall(limit, moreAct = 'view') {
   const list = limit ? AGENTS.slice(0, limit) : AGENTS;
   const have = new Set(S.tokens.map((t) => (agentFor(t.name) || [])[0]));
   return `<div class="wall">${list
     .map((a, i) => `<button class="agent" data-act="connect-agent" data-id="${a[0]}" style="animation-delay:${i * 18}ms">${have.has(a[0]) ? '<span class="live-dot"></span>' : ''}${aico(a, 40)}${esc(a[1])}</button>`)
-    .join('')}${limit ? `<button class="agent more" data-act="view" data-view="agents" style="animation-delay:${list.length * 18}ms"><span class="plus">${icon('plus', 18)}</span>${AGENTS.length - limit}+ more</button>` : `<button class="agent more" data-act="connect-agent" data-id="" style="animation-delay:${list.length * 18}ms"><span class="plus">${icon('plus', 18)}</span>Any MCP agent</button>`}</div>`;
+    .join('')}${limit ? `<button class="agent more" data-act="${moreAct === 'view' ? 'view' : 'connect-agent'}" data-view="agents" data-id="" style="animation-delay:${list.length * 18}ms"><span class="plus">${icon('plus', 18)}</span>${AGENTS.length - limit}+ more</button>` : `<button class="agent more" data-act="connect-agent" data-id="" style="animation-delay:${list.length * 18}ms"><span class="plus">${icon('plus', 18)}</span>Any MCP agent</button>`}</div>`;
 }
 
 function computerView() {
@@ -247,7 +250,8 @@ function computerView() {
     : `<span class="chip"><span class="dot ${c.online ? 'on' : 'off'}" style="box-shadow:none"></span>${c.online ? 'Online' : `Offline · seen ${ago(c.last_seen)}`}</span>`;
 
   return `${topbar(`<span>Computers</span>${icon('chevronRight', 12)}<b>${esc(c.name)}</b>`)}
-  <div class="page">
+  <div class="page" data-key="computer-${esc(c.id)}">
+    ${self ? permBanner() : ''}
     <div class="hero ${c.use_on ? 'is-live' : ''}">
       <div class="beam"></div><div class="floor"></div>
       <div class="hero-meta">
@@ -332,7 +336,7 @@ function snippet(key) {
 function agentsView() {
   const tokens = S.tokens.slice().sort((a, b) => b.createdAt - a.createdAt);
   return `${topbar('<b>Agents</b>')}
-  <div class="page">
+  <div class="page" data-key="agents">
     <div style="display:flex;align-items:flex-end;gap:16px">
       <div style="flex:1"><h1>Every agent can now <em>use</em> your computer.</h1><p class="lede" style="margin-bottom:0">Pick one, get a key, paste it in. It works from wherever the agent runs: cloud, terminal, IDE, phone.</p></div>
       <button class="btn primary" data-act="new-key">${icon('plus', 14)} New agent key</button>
@@ -367,7 +371,7 @@ function agentsView() {
 function activityView() {
   const list = S.activity;
   return `${topbar('<b>Activity</b>')}
-  <div class="page">
+  <div class="page" data-key="activity">
     <h1>Activity</h1>
     <p class="lede">Every action an agent takes, on every computer.</p>
     <div class="card">
@@ -394,7 +398,7 @@ function settingsView() {
   const s = S.server;
   const d = ui.serverDraft || { mode: s.mode, url: s.url || '', ownerKey: '' };
   return `${topbar('<b>Settings</b>')}
-  <div class="page">
+  <div class="page" data-key="settings">
     <h1>Settings</h1>
     <p class="lede">Where agents connect, and how your computers find each other.</p>
 
@@ -468,7 +472,98 @@ function newKeyModal() {
   </div></div>`;
 }
 
+// ---------------- Onboarding ----------------
+const PERMS = [
+  ['accessibility', 'accessibility', 'pointer', 'Accessibility', 'So agents can click and type.'],
+  ['screen', 'screenRecording', 'camera', 'Screen Recording', 'So agents can see the screen.'],
+];
+const permsOk = () => S.permissions.accessibility && S.permissions.screenRecording;
+
+function permStep() {
+  const done = PERMS.filter((p) => S.permissions[p[1]]).length;
+  const rows = PERMS.map(([which, key, ic, t, d], i) => {
+    const ok = S.permissions[key];
+    const wait = !ok && ui.waiting[which];
+    return `<div class="perm ${ok ? 'ok' : wait ? 'wait' : ''}" data-key="perm-${which}">
+      <div class="perm-n">${ok ? `<span class="perm-check">${icon('check', 18)}</span>` : i + 1}</div>
+      <div class="grow">
+        <div class="t">${t}</div>
+        <div class="d">${ok ? 'Allowed' : wait ? `In System Settings, turn on <b>Open Use</b>. This updates by itself.` : d}</div>
+        ${wait && which === 'screen' ? `<div class="perm-help">Turned it on and still waiting? <button class="link" data-act="restart">Reopen Open Use</button></div>` : ''}
+      </div>
+      ${ok ? `<span class="perm-done">${icon('check', 14)} Done</span>` : wait ? `<span class="perm-spin"><span class="spinner"></span>Waiting…</span><button class="btn sm ghost" data-act="grant" data-which="${which}">Open again</button>` : `<button class="btn primary" data-act="grant" data-which="${which}">Allow</button>`}
+    </div>`;
+  }).join('');
+  return `<div class="ob-step" data-key="ob-1">
+    <h1>Let Open Use control this Mac</h1>
+    <p class="lede">macOS asks for two things. Click Allow, then flip the switch next to Open Use in System Settings.</p>
+    <div class="perms">${rows}</div>
+    <div class="ob-hint">${done === 2 ? `<span class="ok">${icon('check', 14)} All set</span>` : `<span class="mock-row">${mark(18)}<span>Open Use</span><span class="mini-sw on"></span></span><span>This is what you’re looking for in System Settings.</span>`}</div>
+    <div class="ob-foot">
+      <span class="muted mono" style="font-size:12px">${done} of 2 allowed</span>
+      ${done === 2 ? `<button class="btn primary lg" data-act="ob-next">Continue ${icon('chevronRight', 14)}</button>` : `<button class="btn ghost" data-act="ob-next">Skip for now</button>`}
+    </div>
+  </div>`;
+}
+
+function onboarding() {
+  const step = ui.ob;
+  const dots = `<div class="ob-dots">${[0, 1, 2].map((i) => `<span class="${i === step ? 'on' : i < step ? 'past' : ''}"></span>`).join('')}</div>`;
+  let body = '';
+  if (step === 0) {
+    body = `<div class="ob-step center" data-key="ob-0">
+      <div class="ob-mark">${mark(84)}</div>
+      <h1 class="big">Any agent can now<br/><em>use</em> your Mac.</h1>
+      <p class="lede">Claude, Codex, Cursor, Devin or anything else. From the cloud, your terminal or your phone.</p>
+      <div class="ob-icons">${AGENTS.slice(0, 12).map((a, i) => `<span style="animation-delay:${200 + i * 40}ms">${aico(a, 38)}</span>`).join('')}</div>
+      <button class="btn primary lg" data-act="ob-next">Get started ${icon('chevronRight', 14)}</button>
+    </div>`;
+  } else if (step === 1) {
+    body = permStep();
+  } else {
+    const keys = S.tokens;
+    body = `<div class="ob-step" data-key="ob-2">
+      <h1>Connect your first agent</h1>
+      <p class="lede">Pick one. You get a key and a line to paste into it.</p>
+      ${keys.length ? `<div class="ob-connected">${keys.slice(0, 4).map((t) => `<span class="pill">${aico(agentFor(t.name), 20)}${esc(t.name)} ${icon('check', 12)}</span>`).join('')}</div>` : ''}
+      ${agentWall(14, 'connect')}
+      <div class="ob-foot">
+        <button class="btn ghost" data-act="ob-back">Back</button>
+        <button class="btn ${keys.length ? 'primary lg' : 'ghost'}" data-act="ob-finish">${keys.length ? `Open Open Use ${icon('chevronRight', 14)}` : 'Skip for now'}</button>
+      </div>
+    </div>`;
+  }
+  return `<div class="ob"><div class="ob-drag"></div><div class="ob-glow"></div>${ui.obOpen ? `<button class="icon-btn ob-x" data-act="ob-close" title="Close">${icon('x', 16)}</button>` : ''}${dots}${body}</div>`;
+}
+
+function permBanner() {
+  if (permsOk()) return '';
+  const missing = PERMS.filter((p) => !S.permissions[p[1]]).map((p) => p[3]).join(' and ');
+  return `<div class="banner warn" data-key="perm-banner"><span class="ic">${icon('alert')}</span><div class="grow"><b>Agents can’t use this Mac yet.</b> Allow ${missing} first.</div><button class="btn sm primary" data-act="ob-perms">Allow…</button></div>`;
+}
+
 // ---------------- Render ----------------
+// Patch the live DOM instead of replacing it, so hover, scroll, focus and
+// animations survive state updates. Nodes with a different data-key are swapped.
+function morph(from, to) {
+  const a = from.childNodes, b = to.childNodes;
+  let i = 0;
+  for (; i < b.length; i++) {
+    const n = b[i], o = a[i];
+    if (!o) { from.appendChild(n.cloneNode(true)); continue; }
+    if (o.nodeType !== n.nodeType || o.nodeName !== n.nodeName || (n.nodeType === 1 && o.getAttribute('data-key') !== n.getAttribute('data-key'))) {
+      from.replaceChild(n.cloneNode(true), o);
+      continue;
+    }
+    if (n.nodeType === 3 || n.nodeType === 8) { if (o.nodeValue !== n.nodeValue) o.nodeValue = n.nodeValue; continue; }
+    for (const at of [...o.attributes]) if (!n.hasAttribute(at.name)) o.removeAttribute(at.name);
+    for (const at of [...n.attributes]) if (o.getAttribute(at.name) !== at.value) o.setAttribute(at.name, at.value);
+    if (o.tagName === 'INPUT' && o !== document.activeElement && o.value !== (n.getAttribute('value') || '')) o.value = n.getAttribute('value') || '';
+    morph(o, n);
+  }
+  while (a.length > b.length) from.removeChild(from.lastChild);
+}
+
 function render() {
   if (!S) return;
   const active = document.activeElement;
@@ -477,12 +572,18 @@ function render() {
     return;
   }
   render.force = false;
-  const scrollEl = root.querySelector('.main');
-  const scroll = scrollEl ? scrollEl.scrollTop : 0;
-  const view = ui.view === 'agents' ? agentsView() : ui.view === 'activity' ? activityView() : ui.view === 'settings' ? settingsView() : computerView();
-  root.innerHTML = `<div class="app ${ui.collapsed ? 'collapsed' : ''}">${sidebar()}<main class="main">${view}</main></div>${ui.modal ? newKeyModal() : ''}`;
+  let html;
+  if (!S.onboarded || ui.obOpen) {
+    html = `${onboarding()}${ui.modal ? newKeyModal() : ''}`;
+  } else {
+    const view = ui.view === 'agents' ? agentsView() : ui.view === 'activity' ? activityView() : ui.view === 'settings' ? settingsView() : computerView();
+    html = `<div class="app ${ui.collapsed ? 'collapsed' : ''}">${sidebar()}<main class="main">${view}</main></div>${ui.modal ? newKeyModal() : ''}`;
+  }
+  const next = document.createElement('div');
+  next.innerHTML = html;
+  morph(root, next);
   const main = root.querySelector('.main');
-  if (main && render.keepScroll) main.scrollTop = scroll;
+  if (main && !render.keepScroll) main.scrollTop = 0;
   render.keepScroll = true;
   const ni = document.getElementById('name-input');
   if (ni) { ni.focus(); ni.select(); }
@@ -502,6 +603,8 @@ function go(view, id) {
 window.__go = (v) => {
   if (v === 'new-key') return openNewKey();
   if (v === 'close-modal') { ui.modal = null; render.force = true; return render(); }
+  if (/^ob\d$/.test(v)) { ui.obOpen = true; ui.ob = Number(v[2]); render.force = true; return render(); }
+  if (v === 'wait') { window.__freeze = true; ui.waiting = { accessibility: true, screen: true }; S.permissions = { accessibility: true, screenRecording: false }; ui.waiting.accessibility = false; render.force = true; return render(); }
   if (v === 'enable') return window.ou.setEnabled(true);
   if (v === 'disable') return window.ou.setEnabled(false);
   go(v);
@@ -550,7 +653,19 @@ root.addEventListener('click', async (e) => {
       case 'forget': await window.ou.forgetDevice(el.dataset.id); ui.computerId = null; return go('computer');
       case 'cap': await window.ou.setCapability(el.dataset.key, !el.classList.contains('on')); return;
       case 'overlay': await window.ou.setOverlay(!S.overlay); return;
-      case 'grant': await window.ou.permissions(el.dataset.which); return;
+      case 'grant': {
+        ui.waiting[el.dataset.which] = true;
+        render.force = true;
+        render();
+        await window.ou.permissions(el.dataset.which);
+        return;
+      }
+      case 'restart': return window.ou.restart();
+      case 'ob-next': ui.ob = Math.min(2, ui.ob + 1); if (ui.obOpen && ui.ob === 2) { ui.obOpen = false; } render.force = true; return render();
+      case 'ob-back': ui.ob = Math.max(0, ui.ob - 1); render.force = true; return render();
+      case 'ob-finish': await window.ou.finishOnboarding(); S.onboarded = true; ui.obOpen = false; render.keepScroll = false; render.force = true; return render();
+      case 'ob-perms': ui.obOpen = true; ui.ob = 1; render.force = true; return render();
+      case 'ob-close': ui.obOpen = false; render.force = true; return render();
       case 'edit-name': ui.editingName = true; render.force = true; return render();
       case 'test-shot': {
         el.disabled = true;
@@ -642,7 +757,13 @@ document.addEventListener('keydown', (e) => {
 });
 
 // ---------------- Boot ----------------
-window.ou.onState((s) => { S = s; render(); });
+window.ou.onState((s) => { if (!window.__freeze) { S = s; render(); } });
 window.ou.onLocalActivity(() => {});
+window.ou.onPermGranted((names) => {
+  for (const n of names) delete ui.waiting[n === 'Accessibility' ? 'accessibility' : 'screen'];
+  toast(`${names.join(' and ')} allowed`, 'check');
+  if (ui.obOpen && S && permsOk()) setTimeout(() => { ui.obOpen = false; render.force = true; render(); }, 1400);
+});
 window.ou.state().then((s) => { S = s; render.keepScroll = false; render(); });
-setInterval(() => { if (S && !ui.modal) render(); }, 15000); // refresh relative times
+setInterval(() => { if (S && !ui.modal) render(); }, 15000); // refresh relative times (patched in place)
+// Start onboarding where it makes sense: skip the welcome if permissions are already there.

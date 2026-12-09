@@ -35,6 +35,7 @@ const defaults = () => ({
   server: { mode: 'cloud', url: '', ownerKey: '' },
   cloud: { ownerKey: '', account: '' },
   builtin: { port: 7171, shareOnNetwork: false, ownerKey: '' },
+  onboarded: false,
 });
 let config = defaults();
 try {
@@ -273,8 +274,6 @@ function createWindow() {
     title: 'Open Use',
     titleBarStyle: 'hiddenInset',
     trafficLightPosition: { x: 18, y: 18 },
-    vibrancy: 'sidebar',
-    visualEffectState: 'followWindow',
     backgroundColor: '#07080b',
     show: false,
     icon: path.join(ASSETS, 'icon.png'),
@@ -311,17 +310,23 @@ function scheduleRemotePush() {
   remoteTimer = setTimeout(pushState, 150);
 }
 
+let lastGood = { devices: [], tokens: [], activity: [] };
+let fetchFails = 0;
 async function snapshotState() {
-  let devices = [], tokens = [], activity = [], serverError = null;
+  let { devices, tokens, activity } = lastGood, serverError = null;
   try {
     [devices, tokens, activity] = await Promise.all([
       api('GET', '/api/devices').then((r) => r.devices),
       api('GET', '/api/tokens').then((r) => r.tokens),
       api('GET', '/api/activity').then((r) => r.activity),
     ]);
+    lastGood = { devices, tokens, activity };
+    fetchFails = 0;
   } catch (err) {
-    serverError = err.message;
+    // One blip shouldn't wipe the screen. Only report after a few misses in a row.
+    if (++fetchFails >= 3) serverError = err.message;
   }
+  activity = activity.map((a) => ({ ...a }));
   for (const a of activity) if (thumbs.has(a.id)) a.thumb = thumbs.get(a.id);
   return {
     device: link.getDevice(),
@@ -347,17 +352,22 @@ async function snapshotState() {
     activity: activity.slice().reverse(),
     lastShot,
     shortcut: '⌘⇧esc',
+    onboarded: !!config.onboarded,
   };
 }
 
-let pushing = false, pushAgain = false;
+let pushing = false, pushAgain = false, lastSig = '', lastTrayOn = null;
 async function pushState() {
   if (pushing) { pushAgain = true; return; }
   pushing = true;
   try {
     const s = await snapshotState();
-    pushToRenderer('state', s);
-    updateTray();
+    const sig = JSON.stringify(s);
+    if (sig !== lastSig) {
+      lastSig = sig;
+      pushToRenderer('state', s);
+    }
+    if (config.enabled !== lastTrayOn) { lastTrayOn = config.enabled; updateTray(); }
   } finally {
     pushing = false;
     if (pushAgain) { pushAgain = false; pushState(); }
@@ -392,9 +402,23 @@ function macModel() {
   return modelCache;
 }
 
+function freshStatus() {
+  return new Promise((resolve, reject) => {
+    const p = require('child_process').spawn(HELPER, [], { stdio: ['pipe', 'pipe', 'ignore'] });
+    let out = '';
+    const t = setTimeout(() => { p.kill(); reject(new Error('timeout')); }, 4000);
+    p.stdout.on('data', (d) => (out += d));
+    p.on('error', (e) => { clearTimeout(t); reject(e); });
+    p.on('close', () => {
+      clearTimeout(t);
+      try { resolve(JSON.parse(out.trim().split('\n').pop())); } catch (e) { reject(e); }
+    });
+    p.stdin.end(JSON.stringify({ id: 1, op: 'status' }) + '\n');
+  });
+}
 async function refreshPermissions(opts) {
   try {
-    const r = await desktop.permissions(opts);
+    const r = opts ? await desktop.permissions(opts) : await freshStatus();
     permissions = { accessibility: !!r.accessibility, screenRecording: !!r.screenRecording };
   } catch {
     permissions = {
@@ -474,6 +498,8 @@ ipcMain.handle('permissions', async (_e, which) => {
   pushState();
   return permissions;
 });
+ipcMain.handle('finish-onboarding', () => { config.onboarded = true; saveConfig(); pushState(); });
+ipcMain.handle('restart-app', () => { app.relaunch(); app.isQuitting = true; app.exit(0); });
 ipcMain.handle('set-server', async (_e, s) => {
   if (s.mode === 'remote') {
     config.server = { mode: 'remote', url: String(s.url || '').trim().replace(/\/+$/, ''), ownerKey: s.ownerKey ? String(s.ownerKey).trim() : config.server.ownerKey };
@@ -534,11 +560,23 @@ app.whenReady().then(async () => {
   await refreshPermissions();
   await connect();
   setInterval(pushState, 5000);
-  setInterval(async () => {
-    const before = JSON.stringify(permissions);
+  const pollPerms = async () => {
+    const before = { ...permissions };
     await refreshPermissions();
-    if (JSON.stringify(permissions) !== before) pushState();
-  }, 4000);
+    const gained = [];
+    if (permissions.accessibility && !before.accessibility) gained.push('Accessibility');
+    if (permissions.screenRecording && !before.screenRecording) gained.push('Screen Recording');
+    if (gained.length) {
+      desktop.stop(); // restart the input helper so it picks up the new access
+      pushToRenderer('perm-granted', gained);
+      if (win && !win.isDestroyed()) { win.show(); app.focus({ steal: true }); }
+    }
+    if (gained.length || before.accessibility !== permissions.accessibility || before.screenRecording !== permissions.screenRecording) pushState();
+  };
+  // Check often while something is missing, rarely once everything is allowed.
+  (function loop() {
+    pollPerms().finally(() => setTimeout(loop, permissions.accessibility && permissions.screenRecording ? 15000 : 1500));
+  })();
 
   // Dev hook: render the UI to a PNG without a visible display (used for design QA).
   if (process.env.OPEN_USE_CAPTURE) {
