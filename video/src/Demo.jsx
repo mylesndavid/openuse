@@ -599,8 +599,10 @@ const CodexUI = ({ f, refuse }) => {
 };
 
 // ======================================================================
-// Opening: one desk of agent windows. A slow follow-cam glides from one to the
-// next while each agent types out the usual "I can't" reply, then pulls back.
+// Opening: a tracking camera locked onto the text being typed. Each shot is
+// framed close at a constant zoom; as words stream in, the camera follows the
+// typing point like a face-tracking camera follows a face (critically damped,
+// slightly lagging). Straight cuts between agents, each a little quicker.
 // ======================================================================
 const StreamCtx = React.createContext({ f: 1e9, at: 0, rate: 1 });
 // agent reply streamed word by word, like real chat output (layout stays fixed)
@@ -611,7 +613,7 @@ const Say = ({ t }) => {
     <span data-say="1">
       {words.map((w, i) => {
         const o = Math.max(0, Math.min(1, (f - (at + i / rate)) / 3));
-        return <span key={i} style={{ opacity: o }}>{w}{i < words.length - 1 ? ' ' : ''}</span>;
+        return <React.Fragment key={i}><span data-w="1" style={{ opacity: o }}>{w}</span>{i < words.length - 1 ? ' ' : ''}</React.Fragment>;
       })}
     </span>
   );
@@ -644,88 +646,130 @@ const GrokBotUI = ({ refuse }) => {
   );
 };
 
-// [UI, reply, pos on the desk, beat length, glide, reply starts (beat-local), words per frame]
-const DESK = [
-  [ClaudeUI, 'Sorry, I don’t have access to your computer, so I can’t book the table or text Sam for you.', [1580, 0], 96, 0, 30, 0.45],
-  [ChatGPTUI, 'I can’t do that on your computer. You can book a table on Bellwether’s website instead.', [3160, 60], 54, 20, 18, 0.55],
-  [DevinUI, 'Sorry, I don’t have that on my computer. I only have my own cloud machine.', [3160, 1010], 44, 16, 14, 0.7],
-  [GrokBotUI, 'Can you do this one for me? I just need you to open the booking page.', [1580, 960], 38, 14, 12, 0.8],
-  [CodexUI, 'I can’t open apps outside this sandbox.', [0, 1000], 28, 12, 10, 0.9],
-  [CapyUI, 'Sorry, I don’t have access to that.', [0, 40], 26, 11, 9, 1],
-];
-const BEAT_AT = DESK.reduce((a, d) => [...a, a[a.length - 1] + d[3]], [0]);
-const BEATS_LEN = BEAT_AT[DESK.length];
-const PULL = 40, HOLD = 8, T1 = 42, T2 = 66;
-const TITLE_AT = BEATS_LEN + PULL + HOLD;
-const OPEN_LEN = TITLE_AT + T1 + T2;
-const DESK_C = [(0 + 3160 + 1500) / 2, (0 + 1010 + 880) / 2];
-const W = 1500, H = 880;
+// OpenBot chat window (light, lavender accent from the OpenBot icon)
+const OB = { acc: '#8b6fd6', soft: '#efe9fb', side: '#f4f2f7', line: '#e7e3ee', ink: '#1b1a1f', mute: '#8c8896' };
+const OpenBotUI = ({ refuse }) => {
+  const { f, at } = React.useContext(StreamCtx);
+  const ob = (s, r = s * 0.24) => <Img src={staticFile('agents/openbot.png')} style={{ width: s, height: s, borderRadius: r, flex: 'none' }} />;
+  const dots = f < at ? [0, 1, 2].map((k) => 0.35 + 0.65 * Math.max(0, Math.sin((f - k * 4) / 4))) : null;
+  return (
+    <AppWin bg="#fcfbfd">
+      <div style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: 290, background: OB.side, borderRight: `1px solid ${OB.line}`, padding: '62px 14px', font: `400 16px ${APPLE}`, color: OB.ink }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '0 8px 20px', font: `600 18px ${APPLE}` }}>{ob(26)}OpenBot</div>
+        {['New chat', 'Search', 'Routines'].map((x) => <div key={x} style={{ padding: '8px 10px' }}>{x}</div>)}
+        <div style={{ color: OB.mute, fontSize: 13, margin: '20px 10px 8px' }}>Agents</div>
+        {[['Assistant', '#c9b6f5'], ['Research', '#b9d7f7'], ['Inbox', '#f6d3b5'], ['Side projects', '#c8ecd2']].map(([x, c], i) => (
+          <div key={x} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 10px', borderRadius: 9, background: i === 0 ? '#e9e4f3' : 'none' }}><i style={{ width: 20, height: 20, borderRadius: 6, background: c, display: 'block' }} />{x}</div>
+        ))}
+      </div>
+      <div style={{ position: 'absolute', left: 290, right: 0, top: 0, height: 66, borderBottom: `1px solid ${OB.line}`, display: 'flex', alignItems: 'center', gap: 10, padding: '10px 30px 0', font: `600 18px ${APPLE}`, color: OB.ink }}>
+        <i style={{ width: 22, height: 22, borderRadius: 7, background: '#c9b6f5', display: 'block' }} />Assistant
+      </div>
+      <div style={{ position: 'absolute', left: 420, width: 880, top: 150 }}>
+        <div data-prompt="1" style={{ marginLeft: 'auto', width: 'fit-content', maxWidth: 440, padding: '12px 18px', borderRadius: 18, background: OB.soft, font: `400 20px/1.45 ${APPLE}`, color: OB.ink }}>{PROMPT}</div>
+        <div style={{ marginTop: 34, position: 'relative', font: `400 22px/1.6 ${APPLE}`, color: OB.ink }}>
+          <div style={{ position: 'absolute', left: -50, top: 2 }}>{ob(34)}</div>
+          {dots && <div style={{ position: 'absolute', left: 0, top: 12, display: 'flex', gap: 7 }}>{dots.map((o, k) => <i key={k} style={{ width: 9, height: 9, borderRadius: 5, background: OB.mute, opacity: o, display: 'block' }} />)}</div>}
+          <Say t={refuse} />
+        </div>
+      </div>
+      <div style={{ position: 'absolute', left: 420, width: 700, bottom: 44, height: 110, borderRadius: 18, background: '#fff', boxShadow: `0 0 0 1px ${OB.line}, 0 6px 20px rgba(40,20,80,.05)`, padding: '18px 20px', font: `400 18px ${APPLE}`, color: OB.mute }}>
+        Message Assistant…
+        <div style={{ position: 'absolute', right: 14, bottom: 12, width: 36, height: 36, borderRadius: 18, background: OB.acc, color: '#fff', display: 'grid', placeItems: 'center' }}>↑</div>
+      </div>
+    </AppWin>
+  );
+};
 
-// camera path [cx, cy, scale] in desk coordinates; keys() eases between points
-const camKeys = (A) => {
-  const foc = (i, p) => { const [x, y] = DESK[i][2], [ax, ay, aw, ah] = A[i]; return [x + (W / 2) * 0.5 + (ax + Math.min(aw, 760) / 2) * 0.5, y + ay + 150 + p * Math.max(0, ah - 40) * 0.5]; };
-  const [x0, y0] = DESK[0][2];
-  const ks = [[0, [x0 + W / 2, y0 + H / 2, 0.97]], [20, [x0 + W / 2, y0 + H / 2 + 10, 1.0]], [DESK[0][5] + 6, [...foc(0, 0), 1.1]]];
-  DESK.forEach((d, i) => {
-    const s = 1.1 + Math.min(i, 4) * 0.025;
-    if (i > 0) ks.push([BEAT_AT[i] + d[4], [...foc(i, 0), s]]);
-    ks.push([BEAT_AT[i + 1], [...foc(i, 1), s + 0.035]]);
-  });
-  ks.push([BEATS_LEN + PULL, [...DESK_C, 0.37]], [OPEN_LEN, [DESK_C[0], DESK_C[1] - 20, 0.39]]);
-  return ks;
+// [UI, reply, words per frame, reply starts (shot-local), shot length, zoom]
+const SHOTS = [
+  [OpenBotUI, 'Sorry, I don’t have access to your computer, so I can’t book that or text Sam for you.', 0.26, 26, 116, 2.1],
+  [ChatGPTUI, 'I can’t do that on your computer.', 0.36, 5, 36, 2.0],
+  [DevinUI, 'Sorry, I don’t have that on my computer.', 0.45, 4, 31, 2.15],
+  [GrokBotUI, 'Can you do this one for me? I just need you to open the booking page.', 0.8, 3, 29, 2.0],
+  [CodexUI, 'I can’t open apps outside this sandbox.', 0.8, 2, 20, 2.2],
+  [CapyUI, 'Sorry, I don’t have access to that.', 0.9, 2, 19, 2.05],
+];
+const SHOT_AT = SHOTS.reduce((a, s) => [...a, a[a.length - 1] + s[4]], [0]);
+const BEATS_LEN = SHOT_AT[SHOTS.length];
+const HOLD = 8, T1 = 42, T2 = 66;
+const TITLE_AT = BEATS_LEN + HOLD;
+const OPEN_LEN = TITLE_AT + T1 + T2;
+const W = 1500, H = 880;
+const LOOKAHEAD = 4, OMEGA = 8; // camera aims a few frames ahead, then a critically damped spring lags behind
+
+// typing point (end of the newest revealed word) in window coords
+const caretAt = (f, m, at, rate) => {
+  const ws = m.words, p = (f - at) * rate;
+  if (p <= 0) return m.prompt && f < at ? m.prompt : [ws[0][0], ws[0][1] + ws[0][3] / 2];
+  const i = Math.min(ws.length - 1, Math.floor(p)), fr = p >= ws.length ? 1 : p - i;
+  const [x, y, w, h] = ws[i];
+  return [x + w * fr, y + h / 2];
 };
-// box-filter the keyed path so the camera never stops dead between moves
-const camAt = (f, ks) => {
-  const n = 7, acc = [0, 0, 0];
-  for (let k = -n; k <= n; k++) keys(f + k, ks).forEach((v, j) => { acc[j] += v / (2 * n + 1); });
-  return acc;
+const clampCam = ([x, y], S) => {
+  const hx = 960 / S, hy = 540 / S;
+  return [Math.min(W - hx, Math.max(hx, x)), Math.min(H - hy, Math.max(hy, y))];
 };
-// how much window i is the one being looked at (0..1)
-const focusOf = (f, i) => {
-  if (f >= BEATS_LEN) return 1;
-  const a = BEAT_AT[i], g = Math.max(1, DESK[i][4]), b = BEAT_AT[i + 1], gn = i + 1 < DESK.length ? DESK[i + 1][4] : 1;
-  if (f < a || f >= b + gn) return 0;
-  return Math.min(lerp(f, a, a + g, i === 0 ? 1 : 0, 1, IO), lerp(f, b, b + gn, 1, 0, IO));
+// deterministic per-frame camera: simulate the spring from the shot start
+const camFor = (f, m, at, rate, S) => {
+  const tgt = (t) => clampCam(caretAt(t + LOOKAHEAD, m, at, rate), S);
+  let [x, y] = tgt(0), vx = 0, vy = 0;
+  const steps = 4, dt = 1 / FPS / steps;
+  for (let t = 0; t < f; t++) {
+    const [tx, ty] = tgt(t);
+    for (let k = 0; k < steps; k++) {
+      vx += (OMEGA * OMEGA * (tx - x) - 2 * OMEGA * vx) * dt; vy += (OMEGA * OMEGA * (ty - y) - 2 * OMEGA * vy) * dt;
+      x += vx * dt; y += vy * dt;
+    }
+  }
+  return [x, y];
 };
+
+// offset of el inside root (layout units, unaffected by preview scaling)
+const offsetIn = (el, root) => { let x = 0, y = 0, n = el; while (n && n !== root) { x += n.offsetLeft; y += n.offsetTop; n = n.offsetParent; } return [x, y]; };
 
 const Opening = () => {
   const f = useCurrentFrame();
   const meas = React.useRef([]);
-  const [A, setA] = React.useState(null);
+  const [M, setM] = React.useState(null);
   const [handle] = React.useState(() => delayRender('measure replies'));
   React.useLayoutEffect(() => {
-    setA(meas.current.map((root) => {
-      const el = root && root.querySelector('[data-say]');
-      if (!el) return [400, 200, 700, 60];
-      const box = el.parentElement;
-      let x = 0, y = 0, n = box;
-      while (n && n !== root) { x += n.offsetLeft; y += n.offsetTop; n = n.offsetParent; }
-      return [x, y, box.offsetWidth, box.offsetHeight];
-    }));
-    continueRender(handle);
+    const run = () => {
+      setM(meas.current.map((root) => {
+        const words = [...root.querySelectorAll('[data-w]')].map((w) => { const [x, y] = offsetIn(w, root); return [x, y, w.offsetWidth, w.offsetHeight]; });
+        const pr = root.querySelector('[data-prompt]');
+        let prompt = null;
+        if (pr) { const [x, y] = offsetIn(pr, root); prompt = [x + pr.offsetWidth / 2, y + pr.offsetHeight / 2]; }
+        return { words, prompt };
+      }));
+      continueRender(handle);
+    };
+    (document.fonts ? document.fonts.ready : Promise.resolve()).then(run);
   }, []);
-  if (!A) {
+  if (!M) {
     return (
       <AbsoluteFill style={{ visibility: 'hidden' }}>
-        {DESK.map(([UI, t], i) => <div key={i} ref={(r) => { meas.current[i] = r; }} style={{ position: 'absolute', left: 0, top: 0, width: W, height: H }}><UI f={100} refuse={t} /></div>)}
+        {SHOTS.map(([UI, t], i) => <div key={i} ref={(r) => { meas.current[i] = r; }} style={{ position: 'absolute', left: 0, top: 0, width: W, height: H }}><StreamCtx.Provider value={{ f: 1e9, at: 0, rate: 1 }}><UI f={100} refuse={t} /></StreamCtx.Provider></div>)}
       </AbsoluteFill>
     );
   }
-  const [cx, cy, S] = camAt(f, camKeys(A));
-  const dim = lerp(f, TITLE_AT - 4, TITLE_AT + 16, 0, 1, IO);
+  const i = SHOTS.findIndex((_, k) => f < SHOT_AT[k + 1]);
+  let shot = null;
+  if (i >= 0) {
+    const [UI, t, rate, at, , S] = SHOTS[i];
+    const lf = f - SHOT_AT[i];
+    const [cx, cy] = camFor(lf, M[i], at, rate, S);
+    shot = (
+      <AbsoluteFill style={{ overflow: 'hidden', background: '#000' }}>
+        <div style={{ position: 'absolute', left: 0, top: 0, width: W, height: H, transformOrigin: '0 0', transform: `translate(${960 - cx * S}px, ${540 - cy * S}px) scale(${S})` }}>
+          <StreamCtx.Provider value={{ f: lf, at, rate }}><UI f={100} refuse={t} /></StreamCtx.Provider>
+        </div>
+      </AbsoluteFill>
+    );
+  }
   return (
     <AbsoluteFill style={{ overflow: 'hidden' }}>
-      <div style={{ position: 'absolute', left: 0, top: 0, transformOrigin: '0 0', transform: `translate(${960 - cx * S}px, ${540 - cy * S}px) scale(${S})` }}>
-        {DESK.map(([UI, t, [x, y], , , at, rate], i) => {
-          const w = focusOf(f, i);
-          const blur = (1 - w) * 1.6 + dim * 9, bright = 0.72 + 0.28 * w - dim * 0.3;
-          return (
-            <div key={i} style={{ position: 'absolute', left: x, top: y, width: W, height: H, opacity: 1 - dim * 0.82, filter: `blur(${blur.toFixed(2)}px) brightness(${bright.toFixed(3)})` }}>
-              <StreamCtx.Provider value={{ f: f - BEAT_AT[i], at, rate }}><UI f={i === 0 ? f : 100} refuse={t} /></StreamCtx.Provider>
-            </div>
-          );
-        })}
-      </div>
+      {shot}
       <Sequence from={TITLE_AT} durationInFrames={T1} layout="none"><AbsoluteFill style={{ alignItems: 'center', justifyContent: 'center' }}><Words text="Unblock your agent." start={2} size={150} out={T1 - 9} /></AbsoluteFill></Sequence>
       <Sequence from={TITLE_AT + T1} durationInFrames={T2} layout="none"><AbsoluteFill style={{ alignItems: 'center', justifyContent: 'center', flexDirection: 'column', gap: 6 }}>
         <Words text="Computer use for" start={0} size={128} out={T2 - 10} />
@@ -985,7 +1029,7 @@ const OpenUseHome = ({ f }) => {
   );
 };
 
-const MSG = 'Booked Bellwether for Friday at 7! Table for 2 🎉';
+const MSG = 'Booked Bellwether for Friday at 7! Table for 2';
 const ScreenContent = ({ f }) => {
   // timeline (local to laptop scene)
   const K = { fri: 22, time: 40, two: 56, name: 68, btn: 100 };
