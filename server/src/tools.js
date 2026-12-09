@@ -92,6 +92,29 @@ const TOOLS = [
     inputSchema: { type: 'object', properties: { ...computerArg } },
   },
 
+  {
+    name: 'zoom',
+    scope: 'desktop',
+    description: 'Full-resolution crop of part of the latest screenshot, for reading small text. Coordinates are in screenshot space; the result explains how to map back for clicks.',
+    inputSchema: { type: 'object', required: ['x', 'y', 'width', 'height'], properties: { ...computerArg, x: point('Left, in screenshot coordinates'), y: point('Top'), width: point('Width'), height: point('Height'), display: { type: 'integer' } } },
+  },
+  {
+    name: 'batch',
+    scope: null,
+    description: 'Run several steps in one call (up to 30), e.g. desktop_click then desktop_wait, or press_keys then type_text. Each step is { "tool": name, "args": {...} } using any other tool. Stops at the first failure unless stop_on_error is false. Set screenshot to true to get one screenshot at the end.',
+    inputSchema: {
+      type: 'object',
+      required: ['steps'],
+      properties: {
+        ...computerArg,
+        steps: { type: 'array', items: { type: 'object', required: ['tool'], properties: { tool: { type: 'string' }, args: { type: 'object' } } } },
+        stop_on_error: { type: 'boolean', default: true },
+        screenshot: { type: 'boolean', description: 'Screenshot after the last step.' },
+        delay_ms: { type: 'integer', minimum: 0, maximum: 2000, description: 'Pause between steps.' },
+      },
+    },
+  },
+
   // ---------- Browser ----------
   {
     name: 'browser_open',
@@ -150,7 +173,7 @@ const TOOLS = [
 ];
 
 // MCP tool annotations so clients can decide which calls need the user's approval.
-const READ_ONLY = new Set(['list_computers', 'screenshot', 'list_windows', 'browser_snapshot', 'browser_screenshot']);
+const READ_ONLY = new Set(['list_computers', 'screenshot', 'zoom', 'list_windows', 'browser_snapshot', 'browser_screenshot']);
 const DESTRUCTIVE = new Set(['click', 'drag', 'type_text', 'press_keys', 'browser_click', 'browser_type', 'browser_press']);
 const annotations = (name) => ({
   readOnlyHint: READ_ONLY.has(name),
@@ -159,13 +182,17 @@ const annotations = (name) => ({
   openWorldHint: name.startsWith('browser_'),
 });
 
-function toolsFor(scopes) {
-  return TOOLS.filter((t) => !t.scope || scopes.includes(t.scope)).map(({ name, description, inputSchema }) => ({
+// extra: tools a computer advertises itself (desktop apps via accessibility), all desktop scope.
+function toolsFor(scopes, extra = []) {
+  const base = TOOLS.filter((t) => !t.scope || scopes.includes(t.scope)).map(({ name, description, inputSchema }) => ({
     name,
     description,
     inputSchema,
     annotations: annotations(name),
   }));
+  const seen = new Set(base.map((t) => t.name));
+  const more = scopes.includes('desktop') ? extra.filter((t) => t && t.name && !seen.has(t.name) && seen.add(t.name)) : [];
+  return [...base, ...more.map(({ name, description, inputSchema, annotations: an }) => ({ name, description, inputSchema, annotations: an }))];
 }
 
 // Check arguments against the schema before anything reaches a real computer.
@@ -195,4 +222,13 @@ function validateArgs(def, args) {
   return null;
 }
 
-module.exports = { TOOLS, toolsFor, validateArgs };
+// Shown to agents on initialize (cloud and self-hosted).
+const INSTRUCTIONS = `Open Use lets you operate real computers that their owner has shared with you.
+- Call list_computers first if you are unsure which computer to use.
+- Desktop apps, fastest and in the background: use the desktop_* tools (accessibility tree). desktop_snapshot with interactive_only and app gives refs like @s8f3k2p9:e12; act with desktop_click / desktop_set_value / desktop_type on refs; verify with desktop_wait or a fresh snapshot. They never move the owner's pointer or take focus. For big windows use skeleton, then root to drill in. desktop_find locates a control by role and name without a full tree.
+- Batch: when you know the next steps, send them in one batch call instead of one call each.
+- Pixels (fallback for things the accessibility tree can't see): screenshot, then click / type_text / press_keys / scroll with coordinates from the latest screenshot; zoom to read small text. These use the real pointer and keyboard, and pause if the owner is using them.
+- Browser: browser_open a URL, then browser_snapshot and act on elements by [ref]. The browser is a separate Chrome profile on that computer.
+- The owner can switch Use off at any moment; if a call says Use is off, stop and tell the user.`;
+
+module.exports = { TOOLS, toolsFor, validateArgs, INSTRUCTIONS };

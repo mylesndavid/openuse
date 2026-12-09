@@ -7,11 +7,12 @@ const WebSocket = require('ws');
 const { EventEmitter } = require('events');
 
 class Link extends EventEmitter {
-  constructor({ getDevice, isEnabled, execute }) {
+  constructor({ getDevice, isEnabled, execute, getTools }) {
     super();
     this.getDevice = getDevice;
     this.isEnabled = isEnabled;
     this.execute = execute;
+    this.getTools = getTools || (async () => []);
     this.ws = null;
     this.status = 'idle'; // idle | connecting | online | offline | unauthorized
     this.error = null;
@@ -54,14 +55,19 @@ class Link extends EventEmitter {
       let msg;
       try { msg = JSON.parse(raw); } catch { return; }
       if (msg.type === 'pong') return;
-      if (msg.type === 'welcome') return this._setStatus('online');
+      if (msg.type === 'welcome') {
+        this._setStatus('online');
+        // Advertise extra tools this computer offers (desktop apps via accessibility).
+        this.getTools().then((tools) => { if (tools.length && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'tools', tools })); });
+        return;
+      }
       if (msg.type === 'set-enabled') return this.emit('remote-disable', msg);
       if (msg.type === 'call') {
         let reply;
         try {
           if (!this.isEnabled()) throw new Error('Use is off on this computer.');
-          const content = await this.execute(msg);
-          reply = { type: 'result', id: msg.id, ok: true, content };
+          const out = await this.execute(msg);
+          reply = Array.isArray(out) ? { type: 'result', id: msg.id, ok: true, content: out } : { type: 'result', id: msg.id, ok: true, content: out?.content || [], isError: !!out?.isError };
         } catch (err) {
           reply = { type: 'result', id: msg.id, ok: false, error: err.message };
         }

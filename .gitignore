@@ -6,3 +6,4 @@ app/src/relay/
 server/data/
 cloud/.wrangler/
 .DS_Store
+app/build/agent-desktop/

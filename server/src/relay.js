@@ -9,16 +9,11 @@ const http = require('http');
 const { URL } = require('url');
 const { WebSocketServer } = require('ws');
 const { Store, randomString } = require('./store');
-const { TOOLS, toolsFor, validateArgs } = require('./tools');
+const { TOOLS, toolsFor, validateArgs, INSTRUCTIONS } = require('./tools');
 
 const VERSION = '0.1.0';
 const CALL_TIMEOUT_MS = 90_000;
 
-const INSTRUCTIONS = `Open Use lets you operate real computers that their owner has shared with you.
-- Call list_computers first if you are unsure which computer to use.
-- Desktop: call screenshot, then act with click / type_text / press_keys / scroll using coordinates from the latest screenshot. Take a new screenshot after actions that change the screen.
-- Browser: browser_open a URL, then browser_snapshot and act on elements by [ref]. The browser is a separate Chrome profile on that computer.
-- The owner can switch Use off at any moment; if a call says Use is off, stop and tell the user.`;
 
 function createRelay({ dataDir, ownerKey: presetOwnerKey, log = console } = {}) {
   const store = new Store(dataDir);
@@ -79,12 +74,22 @@ function createRelay({ dataDir, ownerKey: presetOwnerKey, log = console } = {}) 
     throw new UserError(`Several computers have Use on: ${on.map((c) => c.name).join(', ')}. Pass "computer".`);
   }
 
-  function callDevice(computer, tool, args, token) {
+  // Union of tools advertised by the online computers this token can reach.
+  function extraTools(token) {
+    const out = new Map();
+    for (const c of listComputers(token)) {
+      const dev = devices.get(c.id);
+      for (const t of (dev && dev.tools) || []) if (!out.has(t.name)) out.set(t.name, { ...t, scope: 'desktop' });
+    }
+    return [...out.values()];
+  }
+
+  function callDevice(computer, tool, args, token, known) {
     const dev = devices.get(computer.id);
     if (!dev) throw new UserError(`${computer.name} is offline.`);
     if (!dev.enabled) throw new UserError(`Use is off on ${computer.name}. Ask the owner to turn it on in the Open Use app.`);
     const caps = dev.info.capabilities || [];
-    const def = TOOLS.find((t) => t.name === tool);
+    const def = known || TOOLS.find((t) => t.name === tool) || { scope: 'desktop' };
     if (def.scope && !caps.includes(def.scope)) throw new UserError(`${computer.name} does not offer ${def.scope} control.`);
 
     const id = randomString(12);
@@ -110,8 +115,8 @@ function createRelay({ dataDir, ownerKey: presetOwnerKey, log = console } = {}) 
         resolve: (msg) => {
           clearTimeout(timer);
           if (msg.ok) {
-            finish('ok');
-            resolve(msg.content);
+            finish(msg.isError ? 'error' : 'ok');
+            resolve(msg.isError ? { content: msg.content, isError: true } : msg.content);
           } else {
             finish('error', msg.error);
             reject(new UserError(msg.error || 'The computer reported an error.'));
@@ -144,15 +149,26 @@ function createRelay({ dataDir, ownerKey: presetOwnerKey, log = console } = {}) 
       case 'ping':
         return reply({});
       case 'tools/list':
-        return reply({ tools: toolsFor(token.scopes) });
+        return reply({ tools: toolsFor(token.scopes, extraTools(token)) });
       case 'tools/call': {
         const name = params.name;
         const args = params.arguments || {};
-        const def = TOOLS.find((t) => t.name === name);
+        const extra = extraTools(token);
+        const lookup = (n) => TOOLS.find((t) => t.name === n) || extra.find((t) => t.name === n);
+        const def = lookup(name);
         if (!def) return fail(-32602, `Unknown tool: ${name}`);
         if (def.scope && !token.scopes.includes(def.scope)) return reply(toolError(`This agent key does not allow ${def.scope} control.`));
         const invalid = validateArgs(def, args);
         if (invalid) return reply(toolError(invalid));
+        if (name === 'batch') {
+          for (const [i, st] of (args.steps || []).entries()) {
+            const sd = lookup(st && st.tool);
+            if (!sd || sd.name === 'batch' || sd.name === 'list_computers') return reply(toolError(`Step ${i + 1}: unknown tool ${st && st.tool}. Nothing was done.`));
+            if (sd.scope && !token.scopes.includes(sd.scope)) return reply(toolError(`Step ${i + 1}: this agent key does not allow ${sd.scope} control. Nothing was done.`));
+            const bad = validateArgs(sd, st.args || {});
+            if (bad) return reply(toolError(`Step ${i + 1}: ${bad}`));
+          }
+        }
         store.touchToken(token);
         try {
           if (name === 'list_computers') {
@@ -160,8 +176,9 @@ function createRelay({ dataDir, ownerKey: presetOwnerKey, log = console } = {}) 
           }
           const computer = resolveComputer(token, args.computer);
           const { computer: _c, ...rest } = args;
-          const content = await callDevice(computer, name, rest, token);
-          return reply({ content: Array.isArray(content) && content.length ? content : [{ type: 'text', text: 'Done.' }] });
+          const out = await callDevice(computer, name, rest, token, def);
+          const content = out && out.content ? out.content : out;
+          return reply({ content: Array.isArray(content) && content.length ? content : [{ type: 'text', text: 'Done.' }], ...(out && out.isError ? { isError: true } : {}) });
         } catch (err) {
           if (err instanceof UserError) return reply(toolError(err.message));
           log.error('[open-use] tool failed', err);
@@ -289,6 +306,8 @@ function createRelay({ dataDir, ownerKey: presetOwnerKey, log = console } = {}) 
           dev.pending.clear();
         }
         emit({ type: 'devices' });
+      } else if (msg.type === 'tools') {
+        dev.tools = (Array.isArray(msg.tools) ? msg.tools : []).filter((t) => t && /^desktop_[a-z_]+$/.test(t.name || '')).slice(0, 120);
       } else if (msg.type === 'result') {
         const p = dev.pending.get(msg.id);
         if (p) {

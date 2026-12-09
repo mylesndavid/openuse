@@ -9,6 +9,7 @@ const { execFile } = require('child_process');
 const { Desktop } = require('./desktop');
 const { Browser } = require('./browser');
 const { Link } = require('./link');
+const { AgentDesktop } = require('./agentdesktop');
 
 app.setName('Open Use');
 if (!app.requestSingleInstanceLock()) app.quit();
@@ -16,6 +17,7 @@ if (!app.requestSingleInstanceLock()) app.quit();
 const DEV = !app.isPackaged;
 const RES = DEV ? path.join(__dirname, '..', 'build') : process.resourcesPath;
 const HELPER = path.join(RES, 'ou-input');
+const AD_BIN = path.join(RES, 'agent-desktop', 'agent-desktop');
 const ASSETS = path.join(__dirname, 'assets');
 const KILL_SHORTCUT = 'CommandOrControl+Shift+Escape';
 const CLOUD_URL = process.env.OPEN_USE_CLOUD || 'https://openuse.sh';
@@ -36,6 +38,7 @@ const defaults = () => ({
   cloud: { ownerKey: '', account: '' },
   builtin: { port: 7171, shareOnNetwork: false, ownerKey: '' },
   onboarded: false,
+  handsOff: true,
   ownCursor: true,
   appManagement: false, // macOS has no API to check this one; set when the user confirms
 });
@@ -64,6 +67,7 @@ let permissions = { accessibility: false, screenRecording: false, automation: fa
 
 const desktop = new Desktop({ helperPath: HELPER, onPointer: (p) => showOverlayPointer(p) });
 desktop.ownCursor = config.ownCursor !== false;
+const agentDesktop = new AgentDesktop({ binPath: AD_BIN });
 const browser = new Browser({ profileDir: path.join(app.getPath('userData'), 'browser-profile'), onPointer: (p) => showOverlayPointer(p) });
 
 const link = new Link({
@@ -77,6 +81,7 @@ const link = new Link({
   }),
   isEnabled: () => config.enabled,
   execute: runCall,
+  getTools: () => agentDesktop.listTools().catch((err) => { console.warn('[open-use] agent-desktop unavailable:', err.message); return []; }),
 });
 link.on('status', () => pushState());
 link.on('remote-disable', () => setEnabled(false, { reason: 'Turned off from another computer' }));
@@ -148,10 +153,12 @@ async function connect() {
 }
 
 // ---------------- Calls ----------------
-const DESKTOP_TOOLS = new Set(['screenshot', 'click', 'move_mouse', 'drag', 'scroll', 'type_text', 'press_keys', 'open_app', 'list_windows']);
+const DESKTOP_TOOLS = new Set(['screenshot', 'zoom', 'click', 'move_mouse', 'drag', 'scroll', 'type_text', 'press_keys', 'open_app', 'list_windows']);
 
 async function runCall(msg) {
-  const scope = DESKTOP_TOOLS.has(msg.tool) ? 'desktop' : 'browser';
+  if (msg.tool === 'batch') return runBatch(msg);
+  const ax = msg.tool.startsWith('desktop_');
+  const scope = ax || DESKTOP_TOOLS.has(msg.tool) ? 'desktop' : 'browser';
   if (!config.capabilities[scope]) throw new Error(`${scope === 'desktop' ? 'Desktop' : 'Browser'} control is turned off on this computer.`);
   const entry = { id: msg.id, at: Date.now(), tool: msg.tool, agent: msg.agent?.name || 'Agent', status: 'running', args: msg.args };
   localLog.push(entry);
@@ -161,6 +168,17 @@ async function runCall(msg) {
   showOverlay(entry.agent, describe(msg.tool, msg.args));
   pushToRenderer('activity:local', entry);
   try {
+    if (scope === 'desktop' && !/^(desktop_(status|version|skills_|session_|list_apps)|list_windows)/.test(msg.tool)) {
+      const sess = await desktop.send('session').catch(() => null);
+      if (sess && sess.locked) throw new Error(`${config.deviceName}'s screen is locked, so macOS hides its apps and screenshots are black. Ask the owner to unlock it. Browser tools still work while it's locked.`);
+    }
+    if (ax) {
+      const r = await agentDesktop.call(msg.tool, msg.args || {});
+      entry.status = r.isError ? 'error' : 'ok';
+      if (r.isError) entry.error = errorSummary(r.content);
+      return { content: r.content || [], isError: !!r.isError };
+    }
+    if (HANDS_OFF_TOOLS.has(msg.tool)) await checkHandsOff();
     const out = scope === 'desktop' ? await desktop.run(msg.tool, msg.args) : await browser.run(msg.tool, msg.args);
     if (scope === 'browser') browser.windowBounds().then((b) => { if (b && b.left !== undefined) focusDisplayAt(b.left + (b.width || 0) / 2, b.top + (b.height || 0) / 2); });
     if (out.shot) {
@@ -178,6 +196,7 @@ async function runCall(msg) {
     throw err;
   } finally {
     entry.ms = Date.now() - entry.at;
+    if (HANDS_OFF_TOOLS.has(msg.tool)) lastInjectAt = Date.now();
     inFlight = Math.max(0, inFlight - 1);
     if (!inFlight) { clearTimeout(calmTimer); calmTimer = setTimeout(() => session && !inFlight && sendOverlay({ type: 'calm' }), CALM_AFTER_MS); }
     clearTimeout(overlayIdle);
@@ -187,7 +206,69 @@ async function runCall(msg) {
   }
 }
 
+function errorSummary(content) {
+  try {
+    const t = (content || []).find((c) => c.type === 'text');
+    const j = JSON.parse(t.text);
+    return (j.error && (j.error.message || j.error.code)) || 'Failed';
+  } catch { return 'Failed'; }
+}
+
+// Several steps in one call: one round trip instead of one per action.
+async function runBatch(msg) {
+  const steps = Array.isArray(msg.args?.steps) ? msg.args.steps : [];
+  if (!steps.length || steps.length > 30) throw new Error('batch needs 1 to 30 steps, each { "tool": name, "args": {...} }.');
+  const out = [];
+  let lastShot = null;
+  for (let i = 0; i < steps.length; i++) {
+    const st = steps[i] || {};
+    if (!st.tool || st.tool === 'batch') throw new Error(`Step ${i + 1} needs a tool (and can't be batch).`);
+    try {
+      const content = await runCall({ ...msg, id: `${msg.id}.${i + 1}`, tool: st.tool, args: st.tool.startsWith('desktop_') || st.tool.startsWith('browser_') ? { ...(st.args || {}) } : { ...(st.args || {}), screenshot: false } });
+      const parts = Array.isArray(content) ? content : content?.content || [];
+      const isErr = !Array.isArray(content) && content?.isError;
+      const text = parts.filter((c) => c.type === 'text').map((c) => c.text).join('\n').slice(0, 4000);
+      if (parts.some((c) => c.type === 'image')) lastShot = parts.find((c) => c.type === 'image');
+      out.push(`${i + 1}. ${st.tool}: ${isErr ? 'FAILED ' : ''}${text || 'ok'}`);
+      if (isErr && msg.args.stop_on_error !== false) { out.push(`Stopped at step ${i + 1}.`); break; }
+    } catch (err) {
+      out.push(`${i + 1}. ${st.tool}: FAILED ${err.message}`);
+      if (msg.args.stop_on_error !== false) { out.push(`Stopped at step ${i + 1}; later steps did not run.`); break; }
+    }
+    if (msg.args.delay_ms) await new Promise((r) => setTimeout(r, Math.min(Number(msg.args.delay_ms) || 0, 2000)));
+  }
+  const content = [{ type: 'text', text: out.join('\n') }];
+  if (msg.args.screenshot) {
+    const s = await desktop.screenshotContent(Number(msg.args.display || 1), 'After the batch.');
+    content.unshift(...s.content);
+  } else if (lastShot) content.unshift(lastShot);
+  return content;
+}
+
+// Hands-off: pixel tools move the real pointer and type into the front app. If the owner
+// is using the mouse or keyboard right now, pause and tell the agent instead of fighting them.
+const HANDS_OFF_TOOLS = new Set(['click', 'move_mouse', 'drag', 'scroll', 'type_text', 'press_keys']);
+let lastInjectAt = 0;
+async function checkHandsOff() {
+  if (config.handsOff === false) return;
+  const r = await desktop.send('activity').catch(() => null);
+  if (!r) return;
+  const sinceInject = (Date.now() - lastInjectAt) / 1000;
+  const userMouse = r.mouse < 1.5 && r.mouse < sinceInject - 0.4;
+  const userKeys = r.keys < 1.5 && r.keys < sinceInject - 0.4;
+  if (userMouse || userKeys) {
+    sendOverlay({ type: 'driving' });
+    throw new Error('Paused: the owner is using the mouse or keyboard right now, so nothing was done. Wait a few seconds, take a new screenshot, then continue. Tip: desktop_* tools work in the background and never need the pointer.');
+  }
+  lastInjectAt = Date.now() + 5000; // our own action starts now; refined after it ends
+}
+
 function describe(tool, a = {}) {
+  if (tool.startsWith('desktop_')) {
+    const verb = tool.slice(8).replace(/_/g, ' ');
+    const map = { snapshot: 'Reading the app', find: 'Finding a control', click: 'Clicking (background)', type: 'Typing (background)', set_value: 'Filling a field (background)', wait: 'Waiting', launch: `Opening ${a.app || a.name || 'an app'}`, press: `Pressing ${a.combo || ''}`.trim(), batch: 'Running steps' };
+    return map[tool.slice(8)] || verb[0].toUpperCase() + verb.slice(1);
+  }
   switch (tool) {
     case 'screenshot': return 'Looking at the screen';
     case 'click': return a.clicks > 1 ? 'Double-clicking' : a.button === 'right' ? 'Right-clicking' : 'Clicking';
@@ -757,6 +838,7 @@ app.on('will-quit', () => {
   globalShortcut.unregisterAll();
   desktop.stop();
   browser.stop();
+  agentDesktop.stop();
   link.close();
   stopRelay();
 });

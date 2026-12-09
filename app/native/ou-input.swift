@@ -120,7 +120,7 @@ let keyCodes: [String: CGKeyCode] = [
 
 let modifierNames: Set<String> = ["cmd", "command", "meta", "super", "shift", "option", "opt", "alt", "ctrl", "control", "fn"]
 
-func pressCombo(_ combo: String) throws {
+func pressCombo(_ combo: String, dryRun: Bool = false) throws {
     let parts = combo.lowercased().split(separator: "+").map { String($0).trimmingCharacters(in: .whitespaces) }
     var mods = parts.filter { modifierNames.contains($0) }
     var keys = parts.filter { !modifierNames.contains($0) }
@@ -133,6 +133,7 @@ func pressCombo(_ combo: String) throws {
     guard let code = keyCodes[name] else {
         throw NSError(domain: "ou", code: 2, userInfo: [NSLocalizedDescriptionKey: "Unknown key \"\(keyName)\""])
     }
+    if dryRun { return }
     let f = flags(mods)
     let d = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: true)
     d?.flags = f
@@ -248,7 +249,9 @@ while let line = readLine() {
             typeText(req["text"] as? String ?? "")
             reply(id, true)
         case "keys":
-            let seq = (req["keys"] as? String ?? "").split(separator: " ").map(String.init)
+            // "cmd+k down return" or "cmd+k, down, return": combos separated by spaces or commas.
+            let seq = (req["keys"] as? String ?? "").split(whereSeparator: { $0 == " " || $0 == "," }).map { $0.trimmingCharacters(in: .whitespaces) }
+            for combo in seq where !combo.isEmpty { try pressCombo(combo, dryRun: true) } // all valid, or press nothing
             for combo in seq where !combo.isEmpty { try pressCombo(combo) }
             reply(id, true)
         case "windows":
@@ -272,6 +275,17 @@ while let line = readLine() {
             let st = AEDeterminePermissionToAutomateTarget(&target, typeWildCard, typeWildCard, ask)
             AEDisposeDesc(&target)
             reply(id, true, ["automation": st == noErr, "code": Int(st)])
+        case "session":
+            let d = (CGSessionCopyCurrentDictionary() as? [String: Any]) ?? [:]
+            reply(id, true, ["locked": (d["CGSSessionScreenIsLocked"] as? Bool) ?? false, "onConsole": (d[kCGSessionOnConsoleKey as String] as? Bool) ?? true])
+        case "activity":
+            // Seconds since the last real mouse / keyboard input (for hands-off detection).
+            let st = CGEventSourceStateID.hidSystemState
+            let mouse = min(CGEventSource.secondsSinceLastEventType(st, eventType: .mouseMoved),
+                            CGEventSource.secondsSinceLastEventType(st, eventType: .leftMouseDown),
+                            CGEventSource.secondsSinceLastEventType(st, eventType: .scrollWheel))
+            let keys = CGEventSource.secondsSinceLastEventType(st, eventType: .keyDown)
+            reply(id, true, ["mouse": mouse, "keys": keys])
         case "frontmost":
             // NSWorkspace.frontmostApplication goes stale in a run-loop-less helper,
             // so read the front-most normal window from the window server instead.

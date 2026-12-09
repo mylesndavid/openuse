@@ -12,17 +12,12 @@
 import { DurableObject } from 'cloudflare:workers';
 import toolsModule from '../../server/src/tools.js';
 
-const { TOOLS, toolsFor, validateArgs } = toolsModule;
+const { TOOLS, toolsFor, validateArgs, INSTRUCTIONS } = toolsModule;
 const VERSION = '0.2.0';
 const BUILD = '2026-12-08b';
 const CALL_TIMEOUT_MS = 90_000;
 const ALPHABET = 'abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
-const INSTRUCTIONS = `Open Use lets you operate real computers that their owner has shared with you.
-- Call list_computers first if you are unsure which computer to use.
-- Desktop: call screenshot, then act with click / type_text / press_keys / scroll using coordinates from the latest screenshot. Take a new screenshot after actions that change the screen.
-- Browser: browser_open a URL, then browser_snapshot and act on elements by [ref]. The browser is a separate Chrome profile on that computer.
-- The owner can switch Use off at any moment; if a call says Use is off, stop and tell the user.`;
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -241,11 +236,11 @@ export class Account extends DurableObject {
     throw new UserError(`Several computers have Use on: ${on.map((c) => c.name).join(', ')}. Pass "computer".`);
   }
 
-  async callDevice(computer, tool, args, token) {
+  async callDevice(computer, tool, args, token, known) {
     const s = this.sockets().find((x) => x.a.info.id === computer.id);
     if (!s) throw new UserError(`${computer.name} is offline.`);
     if (!s.a.enabled) throw new UserError(`Use is off on ${computer.name}. Ask the owner to turn it on in the Open Use app.`);
-    const def = TOOLS.find((t) => t.name === tool);
+    const def = known || TOOLS.find((t) => t.name === tool) || { scope: 'desktop' };
     if (def.scope && !(s.a.info.capabilities || []).includes(def.scope)) throw new UserError(`${computer.name} does not offer ${def.scope} control.`);
 
     const id = rand(12);
@@ -272,13 +267,24 @@ export class Account extends DurableObject {
         socket: s.ws,
         resolve: async (msg) => {
           clearTimeout(timer);
-          if (msg.ok) { await finish('ok'); resolve(msg.content); }
+          if (msg.ok) { await finish(msg.isError ? 'error' : 'ok'); resolve(msg.isError ? { content: msg.content, isError: true } : msg.content); }
           else { await finish('error', msg.error); reject(new UserError(msg.error || 'The computer reported an error.')); }
         },
         reject: async (err) => { clearTimeout(timer); await finish('error', err.message); reject(err); },
       });
       s.ws.send(JSON.stringify({ type: 'call', id, tool, args, agent: { name: token.name, tokenId: token.id } }));
     });
+  }
+
+  // Union of tools advertised by the computers this token can reach.
+  async extraTools(token) {
+    const comps = await this.listComputers(token);
+    const out = new Map();
+    for (const c of comps) {
+      const list = (await this.ctx.storage.get(`tools:${c.id}`)) || [];
+      for (const t of list) if (!out.has(t.name)) out.set(t.name, { ...t, scope: 'desktop' });
+    }
+    return [...out.values()];
   }
 
   async findToken(secret) {
@@ -450,22 +456,35 @@ export class Account extends DurableObject {
       case 'ping':
         return reply({});
       case 'tools/list':
-        return reply({ tools: toolsFor(token.scopes) });
+        return reply({ tools: toolsFor(token.scopes, await this.extraTools(token)) });
       case 'tools/call': {
         const name = params.name;
         const args = params.arguments || {};
-        const def = TOOLS.find((t) => t.name === name);
+        const extra = name.startsWith('desktop_') || name === 'batch' ? await this.extraTools(token) : [];
+        const lookup = (n) => TOOLS.find((t) => t.name === n) || extra.find((t) => t.name === n);
+        const def = lookup(name);
         if (!def) return fail(-32602, `Unknown tool: ${name}`);
         if (def.scope && !token.scopes.includes(def.scope)) return reply(toolError(`This agent key does not allow ${def.scope} control.`));
         const invalid = validateArgs(def, args);
         if (invalid) return reply(toolError(invalid));
+        if (name === 'batch') {
+          // Every step must be a known tool this key is allowed to use.
+          for (const [i, st] of (args.steps || []).entries()) {
+            const sd = lookup(st && st.tool);
+            if (!sd || sd.name === 'batch' || sd.name === 'list_computers') return reply(toolError(`Step ${i + 1}: unknown tool ${st && st.tool}. Nothing was done.`));
+            if (sd.scope && !token.scopes.includes(sd.scope)) return reply(toolError(`Step ${i + 1}: this agent key does not allow ${sd.scope} control. Nothing was done.`));
+            const bad = validateArgs(sd, st.args || {});
+            if (bad) return reply(toolError(`Step ${i + 1}: ${bad}`));
+          }
+        }
         this.ctx.waitUntil(this.touchToken(token.id));
         try {
           if (name === 'list_computers') return reply({ content: [{ type: 'text', text: JSON.stringify(await this.listComputers(token), null, 2) }] });
           const computer = await this.resolveComputer(token, args.computer);
           const { computer: _c, ...rest } = args;
-          const content = await this.callDevice(computer, name, rest, token);
-          return reply({ content: Array.isArray(content) && content.length ? content : [{ type: 'text', text: 'Done.' }] });
+          const out = await this.callDevice(computer, name, rest, token, def);
+          const content = out && out.content ? out.content : out;
+          return reply({ content: Array.isArray(content) && content.length ? content : [{ type: 'text', text: 'Done.' }], ...(out && out.isError ? { isError: true } : {}) });
         } catch (err) {
           if (err instanceof UserError) return reply(toolError(err.message));
           return reply(toolError('Internal error: ' + err.message));
@@ -501,6 +520,11 @@ export class Account extends DurableObject {
       if (!a.enabled) {
         for (const [id, p] of this.pending) if (p.socket === ws) { this.pending.delete(id); p.reject(new UserError(`Use was turned off on ${a.info.name}.`)); }
       }
+    } else if (msg.type === 'tools') {
+      // Tools this computer offers itself (desktop apps via accessibility). Kept in storage:
+      // socket attachments are too small for schemas.
+      const tools = (Array.isArray(msg.tools) ? msg.tools : []).filter((t) => t && /^desktop_[a-z_]+$/.test(t.name || '')).slice(0, 120);
+      await this.ctx.storage.put(`tools:${a.info.id}`, tools.map((t) => ({ name: t.name, description: String(t.description || '').slice(0, 600), inputSchema: t.inputSchema || { type: 'object', properties: {} }, annotations: t.annotations })));
     } else if (msg.type === 'result') {
       const p = this.pending.get(msg.id);
       if (p) { this.pending.delete(msg.id); p.resolve(msg); }

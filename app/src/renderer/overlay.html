@@ -106,6 +106,9 @@
       document.getElementById('what').textContent = m.label || 'is using this Mac';
       document.getElementById('kbd').textContent = (m.shortcut || '⌘⇧esc') + ' to stop';
       body.classList.add('on');
+    } else if (m.type === 'driving') {
+      body.classList.remove('on'); body.classList.add('calm');
+      document.getElementById('what').textContent = 'paused, you’re driving';
     } else if (m.type === 'calm') {
       body.classList.remove('on'); body.classList.add('calm');
       document.getElementById('what').textContent = 'between steps';

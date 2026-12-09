@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 S=~/.config/open-use/signing; source $S/notary.env
 KC=~/Library/Keychains/openuse-signing.keychain-db
 security unlock-keychain -p "$(cat $S/kc-pass)" $KC
-npm run native && npm run sync
+npm run native && npm run sync && scripts/fetch-agent-desktop.sh
 rm -rf dist/mac-arm64
 CSC_KEYCHAIN=$KC npx electron-builder --mac --dir
 APP="dist/mac-arm64/Open Use.app"

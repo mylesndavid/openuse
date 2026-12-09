@@ -12,6 +12,9 @@ const readline = require('readline');
 const { screen, nativeImage } = require('electron');
 
 const MAX_WIDTH = 1568;
+// Model clients shrink images above ~1.15 megapixels, which blurs small text and skews
+// coordinates. Staying under it means the agent sees exactly what we send.
+const MAX_PIXELS = 1_150_000;
 
 class Desktop {
   constructor({ helperPath, onPointer }) {
@@ -77,18 +80,22 @@ class Desktop {
     return { x: d.x + Number(x) / f.scale, y: d.y + Number(y) / f.scale };
   }
 
-  async screenshot({ display = 1 } = {}) {
-    const d = this.displays()[display - 1];
-    if (!d) throw new Error(`No display ${display}. This computer has ${this.displays().length}.`);
+  async capture(display) {
     const file = path.join(os.tmpdir(), `open-use-shot-${process.pid}-${Date.now()}.png`);
     await new Promise((resolve, reject) =>
       execFile('/usr/sbin/screencapture', ['-x', '-C', '-t', 'png', '-D', String(display), file], (err) => (err ? reject(err) : resolve()))
     );
-    let img = nativeImage.createFromPath(file);
+    const img = nativeImage.createFromPath(file);
     fs.rm(file, () => {});
     if (img.isEmpty()) throw new Error('Screenshot failed. Grant Screen Recording to Open Use in System Settings → Privacy & Security.');
+    return img;
+  }
 
-    const targetW = Math.min(d.width, MAX_WIDTH);
+  async screenshot({ display = 1 } = {}) {
+    const d = this.displays()[display - 1];
+    if (!d) throw new Error(`No display ${display}. This computer has ${this.displays().length}.`);
+    let img = await this.capture(display);
+    const targetW = Math.floor(Math.min(d.width, MAX_WIDTH, Math.sqrt(MAX_PIXELS * (d.width / d.height))));
     const scale = targetW / d.width; // image px per point
     img = img.resize({ width: targetW, quality: 'best' });
     const size = img.getSize();
@@ -131,6 +138,31 @@ class Desktop {
     };
 
     switch (tool) {
+      case 'zoom': {
+        // Full-resolution crop of part of the latest screenshot, for reading small text.
+        need('x', 'y', 'width', 'height');
+        const d = this.displays()[display - 1];
+        const f = this.frames.get(display);
+        if (!f) throw new Error('Take a screenshot first; zoom uses its coordinates.');
+        const img = await this.capture(display);
+        const px = img.getSize().width / d.width; // device pixels per point
+        const toPx = (v) => Math.round((Number(v) / f.scale) * px);
+        let rect = { x: toPx(args.x), y: toPx(args.y), width: toPx(args.width), height: toPx(args.height) };
+        const full = img.getSize();
+        rect.x = Math.max(0, Math.min(rect.x, full.width - 1)); rect.y = Math.max(0, Math.min(rect.y, full.height - 1));
+        rect.width = Math.max(8, Math.min(rect.width, full.width - rect.x)); rect.height = Math.max(8, Math.min(rect.height, full.height - rect.y));
+        let crop = img.crop(rect);
+        const k = Math.min(1, MAX_WIDTH / rect.width, Math.sqrt(MAX_PIXELS / (rect.width * rect.height)));
+        if (k < 1) crop = crop.resize({ width: Math.round(rect.width * k), quality: 'best' });
+        const out = crop.getSize();
+        const per = Number(args.width) / out.width;
+        return {
+          content: [
+            { type: 'image', data: crop.toJPEG(88).toString('base64'), mimeType: 'image/jpeg' },
+            { type: 'text', text: `Zoomed ${args.width}×${args.height} at (${args.x}, ${args.y}) of the last screenshot, shown at ${out.width}×${out.height}. To act on a point (zx, zy) in this zoom, use x = ${args.x} + zx × ${per.toFixed(4)}, y = ${args.y} + zy × ${per.toFixed(4)} in click/scroll.` },
+          ],
+        };
+      }
       case 'screenshot': {
         this.onPointer({ kind: 'look', display: this.displays()[display - 1] || this.displays()[0] });
         const s = await this.screenshotContent(display);

@@ -2,7 +2,7 @@
   "name": "open-use",
   "productName": "Open Use",
   "version": "0.1.0",
-  "description": "Let any agent use your computer — on your terms.",
+  "description": "Let any agent use your computer \u2014 on your terms.",
   "main": "src/main.js",
   "private": true,
   "scripts": {
@@ -49,6 +49,10 @@
       {
         "from": "build/ou-input",
         "to": "ou-input"
+      },
+      {
+        "from": "build/agent-desktop",
+        "to": "agent-desktop"
       }
     ]
   }
