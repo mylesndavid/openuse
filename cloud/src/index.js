@@ -13,7 +13,7 @@ import { DurableObject } from 'cloudflare:workers';
 import toolsModule from '../../server/src/tools.js';
 
 const { TOOLS, toolsFor, validateArgs, INSTRUCTIONS } = toolsModule;
-const VERSION = '0.2.0';
+const VERSION = '0.1.0';
 const BUILD = '2026-12-09a';
 const REPO = 'https://github.com/mylesndavid/openuse';
 

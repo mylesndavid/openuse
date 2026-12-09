@@ -199,7 +199,7 @@ function durationMenu() {
 
 function heroAgents() {
   const keys = S.tokens.slice(0, 5);
-  if (!keys.length) return `<button class="btn sm" data-act="view" data-view="agents">${icon('plus', 13)} Connect an agent</button>`;
+  if (!keys.length) return `<button class="btn sm" data-act="quick-invite">${icon('plus', 13)} Connect an agent</button>`;
   return `<button class="btn sm ghost" data-act="view" data-view="agents" style="gap:10px"><span class="stack">${keys.map((t) => aico(agentFor(t.name), 24)).join('')}</span>${S.tokens.length} connected</button>`;
 }
 
@@ -316,8 +316,8 @@ function agentsView() {
   return `${topbar('<b>Agents</b>')}
   <div class="page" data-key="agents">
     <div style="display:flex;align-items:flex-end;gap:16px">
-      <div style="flex:1"><h1>Every agent can now <em>use</em> your computer.</h1><p class="lede" style="margin-bottom:0">Pick one, get a key, paste it in. It works from wherever the agent runs: cloud, terminal, IDE, phone.</p></div>
-      <button class="btn" data-act="new-key">${icon('key', 14)} New key</button>
+      <div style="flex:1"><h1>Every agent can now <em>use</em> your computer.</h1><p class="lede" style="margin-bottom:0">Click Connect agent, paste the prompt into any agent, and it sets itself up. Works wherever the agent runs: cloud, terminal, IDE, phone.</p></div>
+      <div style="display:flex;gap:8px"><button class="btn ghost" data-act="new-key" title="Make a key and paste it in yourself">${icon('key', 14)} Manual key</button>${quickConnect()}</div>
     </div>
     <div style="margin-top:22px">${inviteCard()}</div>
 
@@ -338,7 +338,7 @@ function agentsView() {
         </div>`
               )
               .join('')
-          : `<div class="empty-state"><div class="art">${icon('key', 22)}</div><div class="t">No agents yet</div><div>Create a key for Claude Code, Cursor, or any MCP agent.</div><div style="margin-top:14px"><button class="btn primary" data-act="new-key">${icon('plus', 14)} New agent key</button></div></div>`
+          : `<div class="empty-state"><div class="art">${icon('key', 22)}</div><div class="t">No agents yet</div><div>Click Connect agent and paste the prompt into Claude Code, Cursor, or any MCP agent. It sets itself up.</div><div style="margin-top:14px">${quickConnect()}</div></div>`
       }
     </div>
 
@@ -692,8 +692,9 @@ root.addEventListener('click', async (e) => {
       case 'install-update': return window.ou.installUpdate();
       case 'appmgmt-done': await window.ou.permissions('appManagement:done'); delete ui.waiting.appManagement; S.permissions.appManagement = true; toast('App Management allowed'); render.force = true; return render();
       case 'own-cursor': await window.ou.setOwnCursor(!S.ownCursor); return;
+      case 'connect-agent':
       case 'quick-invite': {
-        if (S.server.mode !== 'cloud') return openNewKey();
+        if (S.server.mode !== 'cloud') { const a = agentById(el.dataset.id); return openNewKey(a ? a[1] : ''); }
         ui.inviteBusy = true; render.force = true; render();
         try {
           const r = await window.ou.createInvite({});
@@ -730,7 +731,6 @@ root.addEventListener('click', async (e) => {
         return render();
       }
       case 'new-key': return openNewKey();
-      case 'connect-agent': { const a = agentById(el.dataset.id); return openNewKey(a ? a[1] : ''); }
       case 'scope': {
         const k = el.dataset.key;
         const m = ui.modal;

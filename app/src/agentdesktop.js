@@ -59,7 +59,7 @@ class AgentDesktop {
         this.proc = null;
         this.ready = null;
       });
-      this._rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'open-use', version: '0.2.0' } }, 15_000)
+      this._rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'open-use', version: '0.1.0' } }, 15_000)
         .then(() => { this._notify('notifications/initialized'); resolve(); })
         .catch((err) => { this.ready = null; try { proc.kill(); } catch {} reject(err); });
     });

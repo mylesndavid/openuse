@@ -740,7 +740,7 @@ function menuItems({ forTray }) {
     }]),
     { type: 'separator' },
     { label: 'Connect agent (copy setup prompt)', accelerator: forTray ? undefined : 'CmdOrCtrl+Shift+C', click: () => quickInvite() },
-    { label: 'New agent key…', click: () => openWindow('new-key') },
+    { label: 'Manual agent key…', click: () => openWindow('new-key') },
     {
       label: `Agents${tokens.length ? ` (${tokens.length})` : ''}`,
       submenu: tokens.length
