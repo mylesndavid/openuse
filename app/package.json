@@ -6,12 +6,18 @@
   "main": "src/main.js",
   "private": true,
   "scripts": {
-    "native": "mkdir -p build && swiftc -O native/ou-input.swift -o build/ou-input",
+    "native": "scripts/build-native.sh",
+    "native:linux": "mkdir -p build && cc -O2 -o build/ou-input native/ou-input-linux.c -lX11 -lXtst -lm",
+    "native:mac": "mkdir -p build && swiftc -O native/ou-input.swift -o build/ou-input",
     "start": "npm run native && npm run sync && electron .",
-    "dist": "npm run native && npm run sync && electron-builder --mac --dir",
+    "dist": "npm run native && npm run sync && electron-builder --dir",
+    "dist:mac": "npm run native && npm run sync && electron-builder --mac --dir",
+    "dist:linux": "npm run native && npm run sync && electron-builder --linux --dir",
     "icon": "electron scripts/render-icon.js",
     "sync": "mkdir -p src/relay && cp ../server/src/*.js src/relay/",
-    "release": "scripts/release.sh"
+    "release": "scripts/release.sh",
+    "release:linux": "scripts/release-linux.sh",
+    "agent-desktop": "scripts/fetch-agent-desktop.sh"
   },
   "license": "MIT",
   "dependencies": {
@@ -41,6 +47,25 @@
       "entitlements": "build/entitlements.mac.plist",
       "entitlementsInherit": "build/entitlements.mac.plist",
       "notarize": false
+    },
+    "linux": {
+      "category": "Development",
+      "icon": "src/assets/icon.png",
+      "executableName": "openuse",
+      "synopsis": "Computer use for any agent, anywhere",
+      "description": "One MCP endpoint that lets any agent use this computer through the accessibility tree, in the background, only while Use is on.",
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "desktop": {
+        "entry": {
+          "Name": "Open Use",
+          "Comment": "Let any agent use this computer",
+          "Categories": "Development;Utility;",
+          "Keywords": "agent;mcp;automation;computer-use;"
+        }
+      }
     },
     "files": [
       "src/**/*",

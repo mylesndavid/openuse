@@ -14,6 +14,7 @@
 <p align="center">
   <img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-3d5cff" />
   <img alt="macOS, Apple silicon" src="https://img.shields.io/badge/macOS-Apple%20silicon-111" />
+  <img alt="Linux, x86_64 and arm64" src="https://img.shields.io/badge/Linux-x86__64%20%7C%20arm64-111" />
   <img alt="MCP" src="https://img.shields.io/badge/MCP-streamable%20HTTP-111" />
 </p>
 
@@ -35,6 +36,64 @@ Every lab ships computer use for its own agent. openuse works with all of them. 
 
 1. [Download openuse for macOS](https://openuse.sh/download) (Apple silicon). It's signed and notarized, and it updates itself.
 2. Open it, allow Accessibility and Screen Recording, and flip **Use** on.
+
+On Linux, build it — see [Linux](#linux) below. There are no signed Linux builds yet.
+
+## Linux
+
+The Linux port keeps the same app, the same relay and the same tools. Two things are
+platform work: the accessibility tree (Vercel's agent-desktop, which has a native
+AT-SPI build) and the input helper, which is `app/native/ou-input-linux.c` — C over
+XTest and `/dev/uinput` where macOS uses Swift over CGEvent.
+
+### Build and run
+
+```sh
+sudo apt install build-essential libx11-dev libxtst-dev   # Debian/Ubuntu
+cd app
+npm install
+npm run release:linux        # AppImage + deb in dist/
+# or, to run from source:
+npm start
+```
+
+`npm run dist:linux` produces an unpacked build in `dist/linux-unpacked/`.
+
+### Wayland
+
+Everything works, but input injection has two paths and the app picks one:
+
+- **X11 / XWayland** — XTest. Exact and needs no privileges, but its events only reach
+  X11 clients, so it cannot click inside a native Wayland app.
+- **Kernel virtual device** — `/dev/uinput`. Reaches every client, X11 or Wayland. This is
+  what a Wayland session needs, and it requires permission:
+
+```sh
+sudo tee /etc/udev/rules.d/60-openuse-uinput.rules >/dev/null <<'EOF'
+KERNEL=="uinput", GROUP="input", MODE="0660", OPTIONS+="static_node=uinput"
+EOF
+sudo modprobe uinput
+sudo usermod -aG input "$USER"     # log out and back in
+```
+
+Settings → **Desktop access** shows which path is in use and what is still missing.
+
+### What differs by session
+
+- **Screenshots** — X11 reads the display directly. On Wayland the desktop portal asks you
+  once per session, and the compositor decides what the app can see.
+- **Window list** — X11 reads `_NET_CLIENT_LIST`. Wayland has no such protocol, so the app
+  falls back to the accessibility tree; bounds there are approximate.
+- **Overlay and agent cursor** — the ring and the labeled cursor are click-through windows
+  placed on the display. That is reliable on X11 and under XWayland; a native Wayland
+  session may refuse to position them, in which case the overlay is skipped and everything
+  else still works.
+- **App access** — `at-spi2-core`, and toolkit accessibility turned on
+  (`gsettings set org.gnome.desktop.interface toolkit-accessibility true`).
+- **Screen lock** — read from logind, so agents refuse to work while the session is locked.
+- **Hands-off** — idle time comes from the GNOME/KDE screensaver, so the app pauses while
+  you are using the mouse or keyboard, same as on macOS.
+- **Stop shortcut** — `Ctrl+Shift+Esc`.
 
 ## Connect an agent
 
@@ -101,7 +160,7 @@ flowchart LR
 
 | Folder | What it is |
 | --- | --- |
-| [`app/`](app) | The Mac app (Electron). Desktop control through [agent-desktop](https://github.com/vercel-labs/agent-desktop) and a small Swift input helper, browser control through playwright-core, the overlay and the agent cursor. |
+| [`app/`](app) | The desktop app (Electron, macOS and Linux). Desktop control through [agent-desktop](https://github.com/vercel-labs/agent-desktop) and a small native input helper (`ou-input.swift` on macOS, `ou-input-linux.c` on Linux), browser control through playwright-core, the overlay and the agent cursor. |
 | [`cloud/`](cloud) | The hosted relay and the website at openuse.sh (Cloudflare Worker and Durable Objects). |
 | [`server/`](server) | The same relay as a Node server you can run yourself. Also built into the app for "This Mac" mode. |
 
@@ -119,13 +178,13 @@ Then in the app: **Settings → Server → Self-hosted**, and paste the URL and 
 
 ```sh
 cd app && npm install && npm start      # run in dev
-cd app && npm run dist                  # unsigned build in dist/
+cd app && npm run dist                  # unsigned build in dist/ (this platform)
 cd cloud && npx wrangler deploy         # your own relay on Cloudflare
 ```
 
 ## Safety
 
-- Off by default, with timers (15 minutes, 1 hour, 4 hours) and `⌘⇧esc` to stop instantly.
+- Off by default, with timers (15 minutes, 1 hour, 4 hours) and `⌘⇧esc` (`Ctrl+Shift+Esc` on Linux) to stop instantly.
 - A visible ring and a labeled cursor show which agent is working. Both are hidden from the agent's screenshots.
 - Refuses to act while the screen is locked.
 - Per-agent keys with desktop and browser scopes, revocable any time, and an activity log of every call.
