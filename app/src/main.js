@@ -916,7 +916,9 @@ function linuxHint(r) {
   const missing = [];
   const detail = String(r.detail || '');
   if (!r.accessibility) {
-    if (r.session === 'none' || /no session bus|no X display/i.test(detail)) {
+    if (/no D-Bus client tool/i.test(detail)) {
+      missing.push('install a D-Bus client tool so the app can query the accessibility bus (sudo apt install libglib2.0-bin), then log out and back in');
+    } else if (r.session === 'none' || /no session bus|no X display/i.test(detail)) {
       missing.push('run Open Use inside your logged-in desktop session, not from a bare SSH shell or a service');
     } else if (/at-spi|a11y|not found|not activatable/i.test(detail)) {
       missing.push('install the accessibility bus (sudo apt install at-spi2-core), then log out and back in');

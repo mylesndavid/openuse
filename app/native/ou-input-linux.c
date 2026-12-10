@@ -807,16 +807,32 @@ static int atspi_present(char *detail, size_t cap) {
         if (detail && cap) snprintf(detail, cap, "no session bus");
         return 0;
     }
+    // Try whichever D-Bus client tool this system actually has. A minimal server install
+    // often has none of glib's tools, and missing tooling must not read as "access denied".
+    static const char *probes[] = {
+        "gdbus call --session --dest org.a11y.Bus --object-path /org/a11y/bus "
+        "--method org.a11y.Bus.GetAddress 2>&1",                                 // glib (libglib2.0-bin)
+        "busctl --user call org.a11y.Bus /org/a11y/bus org.a11y.Bus GetAddress 2>&1", // systemd
+        "dbus-send --session --print-reply --dest=org.a11y.Bus /org/a11y/bus "
+        "org.a11y.Bus.GetAddress 2>&1",                                          // dbus
+    };
     char out[512];
-    int st = run_cmd("gdbus call --session --dest org.a11y.Bus --object-path /org/a11y/bus "
-                     "--method org.a11y.Bus.GetAddress 2>&1",
-                     out, sizeof out, 2000);
-    if (st == 0 && strstr(out, "unix:")) return 1;
-    if (detail && cap) {
-        // Keep it to one line; gdbus errors are multi-line and the UI has no room.
-        char *nl = strchr(out, '\n');
-        if (nl) *nl = 0;
-        snprintf(detail, cap, "%s", out[0] ? out : "the accessibility bus did not answer");
+    int saw_tool = 0;
+    for (size_t i = 0; i < sizeof probes / sizeof probes[0]; i++) {
+        out[0] = 0;
+        int st = run_cmd(probes[i], out, sizeof out, 2000);
+        if (strstr(out, "unix:")) return 1;
+        if (strstr(out, "not found") || strstr(out, "command not found")) continue;
+        saw_tool = 1;
+        if (detail && cap) {
+            // One line only: these tools print multi-line errors and the UI has no room.
+            char *nl = strchr(out, '\n');
+            if (nl) *nl = 0;
+            snprintf(detail, cap, "%s", out[0] ? out : "the accessibility bus did not answer");
+        }
+    }
+    if (!saw_tool && detail && cap) {
+        snprintf(detail, cap, "no D-Bus client tool available (install libglib2.0-bin for gdbus, or dbus for dbus-send)");
     }
     return 0;
 }
