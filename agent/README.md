@@ -10,14 +10,14 @@ The computer's owner creates an invite in the Open Use app and gives you the who
 including the part after `#`. Then:
 
 ```sh
-npx -y openuse-mcp claim '<invite link>' "Your agent name"
-claude mcp add open-use -- npx -y openuse-mcp
+npx -y https://openuse.sh/mcp.tgz claim '<invite link>' "Your agent name"
+claude mcp add open-use -- npx -y https://openuse.sh/mcp.tgz
 ```
 
 Other MCP clients:
 
 ```json
-{ "mcpServers": { "open-use": { "command": "npx", "args": ["-y", "openuse-mcp"] } } }
+{ "mcpServers": { "open-use": { "command": "npx", "args": ["-y", "https://openuse.sh/mcp.tgz"] } } }
 ```
 
 Keys are stored in `~/.config/openuse/agent.json` (mode 600). Set `OPEN_USE_CONFIG` to use

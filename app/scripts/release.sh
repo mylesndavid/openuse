@@ -43,8 +43,10 @@ xcrun notarytool submit dist/Open-Use.dmg --key $S/AuthKey_$KEY_ID.p8 --key-id $
 xcrun stapler staple dist/Open-Use.dmg
 spctl -a -t open --context context:primary-signature -vv dist/Open-Use.dmg
 cp dist/Open-Use.dmg dist/openuse-mac.dmg
+# Agent helper (served at openuse.sh/mcp.tgz, run with npx; no npm registry needed).
+(cd ../agent && npm pack --silent --pack-destination ../app/dist >/dev/null) && mv dist/openuse-mcp-*.tgz dist/openuse-mcp.tgz
 if [[ "$PUBLISH" == 1 ]]; then
-  gh release create "v$VER" dist/openuse-mac.dmg dist/openuse-mac.zip dist/latest-mac.yml --repo mylesndavid/openuse --title "openuse $VER" --notes-file "${NOTES:-/dev/null}" --latest
+  gh release create "v$VER" dist/openuse-mac.dmg dist/openuse-mac.zip dist/latest-mac.yml dist/openuse-mcp.tgz --repo mylesndavid/openuse --title "openuse $VER" --notes-file "${NOTES:-/dev/null}" --latest
 fi
 osascript -e 'tell application id "dev.openuse.app" to quit' 2>/dev/null || true; sleep 2
 rm -rf "/Applications/Open Use.app" && ditto "$APP" "/Applications/Open Use.app" && open "/Applications/Open Use.app"

@@ -14,7 +14,7 @@ import toolsModule from '../../server/src/tools.js';
 
 const { TOOLS, toolsFor, validateArgs, INSTRUCTIONS } = toolsModule;
 const VERSION = '0.1.0';
-const BUILD = '2026-12-09b';
+const BUILD = '2026-12-09c';
 const REPO = 'https://github.com/mylesndavid/openuse';
 
 // One data point per conversion step. Country and referrer host only; nothing personal.
@@ -74,6 +74,7 @@ export default {
 
     // Stable links: the latest signed DMG on GitHub Releases, and the repo.
     if (url.pathname === '/download' || url.pathname === '/download/') { track(env, req, 'download'); return Response.redirect(`${REPO}/releases/latest/download/openuse-mac.dmg`, 302); }
+    if (url.pathname === '/mcp.tgz') { track(env, req, 'mcp_download'); return Response.redirect(`${REPO}/releases/latest/download/openuse-mcp.tgz`, 302); }
     if (url.pathname === '/github') { track(env, req, 'github'); return Response.redirect(REPO, 302); }
 
     if (url.pathname === '/health') return json({ name: 'open-use', version: VERSION, build: BUILD, edge: req.cf?.colo });
@@ -137,11 +138,11 @@ end to end (post-quantum: ML-KEM-768 + X25519, AES-256-GCM); this server only pa
 Needs Node.js 18+.
 
 \`\`\`sh
-npx -y openuse-mcp claim '<the full link, including #e2e=...>' "YOUR NAME"
-claude mcp add open-use -- npx -y openuse-mcp
+npx -y https://openuse.sh/mcp.tgz claim '<the full link, including #e2e=...>' "YOUR NAME"
+claude mcp add open-use -- npx -y https://openuse.sh/mcp.tgz
 \`\`\`
 
-Other clients: \`{ "mcpServers": { "open-use": { "command": "npx", "args": ["-y", "openuse-mcp"] } } }\`.
+Other clients: \`{ "mcpServers": { "open-use": { "command": "npx", "args": ["-y", "https://openuse.sh/mcp.tgz"] } } }\`.
 Then skip to step 3. Without the \`#e2e=\` part, or without Node.js, use the plain setup below.
 
 ## 1. Claim your key (one time)

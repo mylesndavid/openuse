@@ -41,9 +41,9 @@ async function claim(link, name) {
   process.stdout.write(`Paired as "${body.name}". Keys saved in ${CONFIG} (keep that file private).
 
 Add the MCP server to your client. It runs locally and needs no headers:
-  Claude Code:  claude mcp add open-use -- npx -y openuse-mcp
-  Codex:        codex mcp add open-use -- npx -y openuse-mcp
-  JSON config:  { "mcpServers": { "open-use": { "command": "npx", "args": ["-y", "openuse-mcp"] } } }
+  Claude Code:  claude mcp add open-use -- npx -y https://openuse.sh/mcp.tgz
+  Codex:        codex mcp add open-use -- npx -y https://openuse.sh/mcp.tgz
+  JSON config:  { "mcpServers": { "open-use": { "command": "npx", "args": ["-y", "https://openuse.sh/mcp.tgz"] } } }
 
 Then call list_computers and screenshot to check it works.
 `);
@@ -164,7 +164,7 @@ async function serve() {
         case 'initialize': {
           let instructions = '';
           if (primary) { try { instructions = (await relayRpc(primary.server, primary.key, 'initialize', params)).instructions || ''; } catch {} }
-          else instructions = 'Not paired yet. Ask your user for an Open Use invite link, then run: npx -y openuse-mcp claim \'<link>\' "Your name"';
+          else instructions = 'Not paired yet. Ask your user for an Open Use invite link, then run: npx -y https://openuse.sh/mcp.tgz claim \'<link>\' "Your name"';
           return reply({ protocolVersion: params.protocolVersion || '2025-06-18', capabilities: { tools: { listChanged: false } }, serverInfo: { name: 'open-use', title: 'Open Use (end-to-end encrypted)', version: VERSION }, instructions });
         }
         case 'ping': return reply({});
@@ -172,7 +172,7 @@ async function serve() {
           if (!primary) return reply({ tools: [] });
           return reply(await relayRpc(primary.server, primary.key, 'tools/list', {}));
         case 'tools/call':
-          if (!primary) return reply(toolError('Not paired yet. Run: npx -y openuse-mcp claim \'<invite link>\' "Your name"'));
+          if (!primary) return reply(toolError('Not paired yet. Run: npx -y https://openuse.sh/mcp.tgz claim \'<invite link>\' "Your name"'));
           return reply(await callTool(c, params.name, params.arguments));
         default:
           return fail(-32601, `Method not found: ${method}`);

@@ -811,8 +811,8 @@ function invitePromptText(inv) {
 
 1. Pick a short name for yourself (like "Claude Code" or "Devin").
 2. Claim and pair (needs Node.js 18+). Keep the whole link, including the part after #. It works once and expires in 1 hour:
-   npx -y openuse-mcp claim '${inv.url}' "YOUR NAME"
-3. It prints how to add the MCP server for your client. For Claude Code: claude mcp add open-use -- npx -y openuse-mcp
+   npx -y https://openuse.sh/mcp.tgz claim '${inv.url}' "YOUR NAME"
+3. It prints how to add the MCP server for your client. For Claude Code: claude mcp add open-use -- npx -y https://openuse.sh/mcp.tgz
 4. Check it works: call list_computers, then screenshot.
 
 Keys are saved in ~/.config/openuse/agent.json on your machine, never in the MCP config.${config.e2eOnly ? '' : `
