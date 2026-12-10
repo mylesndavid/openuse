@@ -307,16 +307,20 @@ async function runBatch(msg) {
 // is using the mouse or keyboard right now, pause and tell the agent instead of fighting them.
 const HANDS_OFF_TOOLS = new Set(['click', 'move_mouse', 'drag', 'scroll', 'type_text', 'press_keys']);
 let lastInjectAt = 0;
+// Waits up to 8 seconds for the owner to pause before giving up, so agents don't have to retry.
 async function checkHandsOff() {
   if (config.handsOff === false) return;
-  const r = await desktop.send('activity').catch(() => null);
-  if (!r) return;
-  const sinceInject = (Date.now() - lastInjectAt) / 1000;
-  const userMouse = r.mouse < 1.5 && r.mouse < sinceInject - 0.4;
-  const userKeys = r.keys < 1.5 && r.keys < sinceInject - 0.4;
-  if (userMouse || userKeys) {
+  const until = Date.now() + 8000;
+  for (;;) {
+    const r = await desktop.send('activity').catch(() => null);
+    if (!r) break;
+    const sinceInject = (Date.now() - lastInjectAt) / 1000;
+    const userMouse = r.mouse < 1.5 && r.mouse < sinceInject - 0.4;
+    const userKeys = r.keys < 1.5 && r.keys < sinceInject - 0.4;
+    if (!userMouse && !userKeys) break;
     sendOverlay({ type: 'driving' });
-    throw new Error('Paused: the owner is using the mouse or keyboard right now, so nothing was done. Wait a few seconds, take a new screenshot, then continue. Tip: desktop_* tools work in the background and never need the pointer.');
+    if (Date.now() > until) throw new Error('Paused: the owner kept using the mouse or keyboard for 8 seconds, so nothing was done. Take a new screenshot before trying again, because the screen may have changed. Tip: desktop_* tools work in the background and never need the pointer.');
+    await new Promise((res) => setTimeout(res, 400));
   }
   lastInjectAt = Date.now() + 5000; // our own action starts now; refined after it ends
 }
