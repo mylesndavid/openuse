@@ -1,7 +1,7 @@
 {
   "name": "open-use",
   "productName": "Open Use",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Let any agent use your computer — on your terms.",
   "main": "src/main.js",
   "private": true,

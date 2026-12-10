@@ -14,7 +14,7 @@ import toolsModule from '../../server/src/tools.js';
 
 const { TOOLS, toolsFor, validateArgs, INSTRUCTIONS } = toolsModule;
 const VERSION = '0.1.0';
-const BUILD = '2026-12-09a';
+const BUILD = '2026-12-09b';
 const REPO = 'https://github.com/mylesndavid/openuse';
 
 // One data point per conversion step. Country and referrer host only; nothing personal.
