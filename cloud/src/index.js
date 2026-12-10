@@ -73,7 +73,11 @@ export default {
     if (url.hostname === 'www.openuse.sh') return Response.redirect(`https://openuse.sh${url.pathname}${url.search}`, 301);
 
     // Stable links: the latest signed DMG on GitHub Releases, and the repo.
-    if (url.pathname === '/download' || url.pathname === '/download/') { track(env, req, 'download'); return Response.redirect(`${REPO}/releases/latest/download/openuse-mac.dmg`, 302); }
+    if (url.pathname === '/download' || url.pathname === '/download/') {
+      const win = url.searchParams.get('os') === 'windows';
+      track(env, req, 'download', win ? `win-${url.searchParams.get('src') || ''}` : '');
+      return Response.redirect(`${REPO}/releases/latest/download/${win ? 'openuse-windows.exe' : 'openuse-mac.dmg'}`, 302);
+    }
     if (url.pathname === '/github') { track(env, req, 'github'); return Response.redirect(REPO, 302); }
 
     if (url.pathname === '/health') return json({ name: 'open-use', version: VERSION, build: BUILD, edge: req.cf?.colo });
