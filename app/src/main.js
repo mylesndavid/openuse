@@ -65,6 +65,16 @@ let offTimer = null;
 const thumbs = new Map(); // call id -> data URL
 const localLog = []; // calls run on this computer
 let lastShot = null; // { dataUrl, at, agent }
+// Recent log lines for the debug report. Keys and tokens are masked before they are kept.
+const logLines = [];
+const mask = (t) => String(t).replace(/\b(ouk?_[A-Za-z0-9_-]{6})[A-Za-z0-9_-]+/g, '$1…').replace(/(Bearer\s+)\S+/gi, '$1…');
+for (const level of ['log', 'info', 'warn', 'error']) {
+  const orig = console[level].bind(console);
+  console[level] = (...a) => {
+    try { logLines.push(`${new Date().toISOString()} ${level} ${mask(a.map((x) => (x instanceof Error ? x.stack || x.message : typeof x === 'string' ? x : JSON.stringify(x))).join(' ')).slice(0, 2000)}`); if (logLines.length > 800) logLines.splice(0, logLines.length - 800); } catch {}
+    orig(...a);
+  };
+}
 let permissions = { accessibility: false, screenRecording: false, automation: false, appManagement: false };
 
 const desktop = new Desktop({ helperPath: HELPER, onPointer: (p) => showOverlayPointer(p) });
@@ -927,6 +937,31 @@ ipcMain.handle('create-invite', async (_e, body) => {
 });
 ipcMain.handle('set-e2e-only', (_e, on) => { config.e2eOnly = !!on; saveConfig(); pushState(); });
 ipcMain.handle('finish-onboarding', () => { config.onboarded = true; saveConfig(); pushState(); });
+function debugReport() {
+  const linkInfo = (l) => ({ status: l.status, error: l.error, url: l.target ? l.target.url : null });
+  const r = {
+    generatedAt: new Date().toISOString(),
+    app: { version: app.getVersion(), packaged: app.isPackaged, electron: process.versions.electron, arch: process.arch },
+    computer: { name: config.deviceName, id: config.deviceId, model: macModel(), os: `macOS ${os.release()}`, displays: desktop.displays().map((d) => ({ width: d.width, height: d.height })) },
+    settings: { mode: config.server.mode, remoteUrl: config.server.mode === 'remote' ? config.server.url : undefined, localPort: config.builtin.port, shareOnNetwork: config.builtin.shareOnNetwork, enabled: config.enabled, enabledUntil: config.enabledUntil, capabilities: config.capabilities, overlay: config.overlay, handsOff: config.handsOff, ownCursor: config.ownCursor, e2eOnly: !!config.e2eOnly, cloudAccount: config.cloud.account || null },
+    connections: { main: linkInfo(link), local: linkInfo(localLink), localServer: relay ? relayBind : null, localServerError: relayError, cloudError, e2eError },
+    permissions,
+    update,
+    agents: (lastGood.tokens || []).map((t) => ({ name: t.name, created: t.createdAt || t.created, lastUsed: t.lastUsedAt || t.lastUsed })),
+    computers: (lastGood.devices || []).map((d) => ({ name: d.name, online: d.online, use_on: d.use_on })),
+    recentCalls: (lastGood.activity || []).slice(-100).map((a) => ({ at: a.at ? new Date(a.at).toISOString() : null, agent: a.agent, computer: a.computer, tool: a.tool, status: a.status, error: a.error ? mask(a.error).slice(0, 500) : undefined, ms: a.ms })),
+    log: logLines.slice(-400),
+  };
+  return JSON.stringify(r, null, 2);
+}
+ipcMain.handle('debug-report', async () => {
+  const text = debugReport();
+  const file = path.join(app.getPath('downloads'), `open-use-debug-${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}.json`);
+  fs.writeFileSync(file, text);
+  clipboard.writeText(text);
+  shell.showItemInFolder(file);
+  return { file };
+});
 ipcMain.handle('check-updates', () => checkForUpdates(true));
 ipcMain.handle('install-update', () => installUpdate());
 ipcMain.handle('restart-app', () => { app.relaunch(); app.isQuitting = true; app.exit(0); });

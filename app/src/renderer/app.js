@@ -421,6 +421,7 @@ function settingsView() {
       ${(() => { const u = S.update || {}; const d = u.status === 'ready' ? `Version ${esc(u.version)} is downloaded.` : u.status === 'downloading' ? `Downloading ${esc(u.version || 'update')}${u.progress ? ` · ${u.progress}%` : ''}…` : u.status === 'checking' ? 'Checking…' : u.status === 'error' ? `Couldn’t check: ${esc(u.error || 'unknown error')}` : u.status === 'none' ? 'You’re up to date. Updates install by themselves.' : 'Updates download by themselves and install when you quit.';
         const b = u.status === 'ready' ? '<button class="btn primary" data-act="install-update">Restart to update</button>' : `<button class="btn" data-act="check-updates" ${u.status === 'checking' || u.status === 'downloading' ? 'disabled' : ''}>Check for updates</button>`;
         return `<div class="row"><div class="tile">${icon('download')}</div><div class="grow"><div class="t">Open Use ${esc(S.version || '')}</div><div class="d">${d}</div></div>${b}</div>`; })()}
+      <div class="row"><div class="tile">${icon('copy')}</div><div class="grow"><div class="t">Debug report</div><div class="d">Version, connection status, recent calls and logs, with keys removed. Saved to Downloads and copied.</div></div><button class="btn" data-act="debug-report">Export</button></div>
     </div>
 
     <h2>Safety</h2>
@@ -692,6 +693,7 @@ root.addEventListener('click', async (e) => {
       }
       case 'restart': return window.ou.restart();
       case 'check-updates': return window.ou.checkUpdates();
+      case 'debug-report': { const r = await window.ou.debugReport(); toast('Debug report saved to Downloads and copied', 'copy'); return r; }
       case 'install-update': return window.ou.installUpdate();
       case 'appmgmt-done': await window.ou.permissions('appManagement:done'); delete ui.waiting.appManagement; S.permissions.appManagement = true; toast('App Management allowed'); render.force = true; return render();
       case 'own-cursor': await window.ou.setOwnCursor(!S.ownCursor); return;
