@@ -154,6 +154,7 @@ function capabilitiesCard(c) {
     ${row('desktop', 'computer', 'Desktop', 'Screen, pointer and keyboard')}
     ${row('browser', 'globe', 'Browser', 'A separate Chrome profile')}
     ${self ? `<div class="row"><div class="tile">${icon('pointer')}</div><div class="grow"><div class="t">Agent gets its own cursor</div><div class="d">Your pointer stays where you left it</div></div><button class="tog ${S.ownCursor ? 'on' : ''}" data-act="own-cursor"></button></div>` : ''}
+    ${self && S.lidSupported ? `<div class="row"><div class="tile">${icon('power')}</div><div class="grow"><div class="t">Keep working with the lid closed</div><div class="d">${S.lidPaused ? 'Paused: battery below 20%. Plug in to resume.' : 'Stays awake while Use is on. Pauses on battery below 20%.'}</div></div><button class="tog ${S.lidClosed ? 'on' : ''}" data-act="lid-closed"></button></div>` : ''}
     ${self ? `<div class="row"><div class="tile">${icon('sparkle')}</div><div class="grow"><div class="t">Show when an agent is working</div><div class="d">Glowing edge and live caption</div></div><button class="tog ${S.overlay ? 'on' : ''}" data-act="overlay"></button></div>` : ''}
   </div>`;
 }
@@ -693,6 +694,7 @@ root.addEventListener('click', async (e) => {
       case 'install-update': return window.ou.installUpdate();
       case 'appmgmt-done': await window.ou.permissions('appManagement:done'); delete ui.waiting.appManagement; S.permissions.appManagement = true; toast('App Management allowed'); render.force = true; return render();
       case 'own-cursor': await window.ou.setOwnCursor(!S.ownCursor); return;
+      case 'lid-closed': try { const was = S.lidClosed; await window.ou.setLidClosed(!was); toast(was ? 'Sleeps normally again' : 'Keeps working with the lid closed', 'power'); } catch (err) { toast(String(err.message || err).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')); } return;
       case 'connect-agent':
       case 'quick-invite': {
         if (S.server.mode !== 'cloud') { const a = agentById(el.dataset.id); return openNewKey(a ? a[1] : ''); }

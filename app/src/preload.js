@@ -29,6 +29,7 @@ contextBridge.exposeInMainWorld('ou', {
   dragApp: () => ipcRenderer.invoke('drag-app'),
   closeDragHelper: () => ipcRenderer.invoke('close-drag-helper'),
   setOwnCursor: (on) => ipcRenderer.invoke('set-own-cursor', on),
+  setLidClosed: (on) => ipcRenderer.invoke('set-lid-closed', on),
   createInvite: (body) => ipcRenderer.invoke('create-invite', body),
   finishOnboarding: () => ipcRenderer.invoke('finish-onboarding'),
   restart: () => ipcRenderer.invoke('restart-app'),

@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, ipcMain, screen, Tray, Menu, nativeImage, globalShortcut, shell, clipboard, Notification, systemPreferences, nativeTheme } = require('electron');
+const { app, BrowserWindow, ipcMain, screen, Tray, Menu, nativeImage, globalShortcut, shell, clipboard, Notification, systemPreferences, nativeTheme, powerSaveBlocker, powerMonitor } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -40,6 +40,7 @@ const defaults = () => ({
   onboarded: false,
   handsOff: true,
   ownCursor: true,
+  lidClosed: false, // keep working with the laptop lid closed (Mac laptops)
   appManagement: false, // macOS has no API to check this one; set when the user confirms
 });
 let config = defaults();
@@ -316,8 +317,73 @@ function setEnabled(on, { minutes = null, reason = null } = {}) {
   }
   updateTray();
   updateDockIcon();
+  applyAwake();
   pushState();
 }
+
+// ---------------- Staying awake ----------------
+// While Use is on, the Mac doesn't idle-sleep. With "lid closed" on, it also keeps running
+// with the lid shut: macOS only allows that through `pmset disablesleep`, which needs root,
+// so a one-time password prompt installs a sudoers rule for exactly those two commands.
+// Sleep is turned back on when Use goes off, on battery below LID_MIN_BATTERY, and on quit.
+const PMSET = '/usr/bin/pmset';
+const LID_RULE = '/etc/sudoers.d/openuse-lid';
+const LID_MIN_BATTERY = 20;
+let awakeBlocker = null, lidActive = null, lidPaused = false;
+let laptopCache = null;
+function isLaptop() {
+  if (laptopCache !== null) return laptopCache;
+  if (process.platform !== 'darwin') return (laptopCache = false);
+  try { laptopCache = /InternalBattery/.test(require('child_process').execFileSync(PMSET, ['-g', 'batt']).toString()); } catch { laptopCache = false; }
+  return laptopCache;
+}
+function batteryState() {
+  try {
+    const out = require('child_process').execFileSync(PMSET, ['-g', 'batt']).toString();
+    return { ac: /AC Power/.test(out), percent: Number(out.match(/(\d+)%/)?.[1] ?? 100) };
+  } catch { return { ac: true, percent: 100 }; }
+}
+function lidRuleInstalled() {
+  try { require('child_process').execFileSync('/usr/bin/sudo', ['-n', '-l', PMSET, '-a', 'disablesleep', '1'], { stdio: 'ignore', timeout: 4000 }); return true; } catch { return false; }
+}
+function setDisableSleep(on) {
+  try { require('child_process').execFileSync('/usr/bin/sudo', ['-n', PMSET, '-a', 'disablesleep', on ? '1' : '0'], { stdio: 'ignore', timeout: 6000 }); return true; } catch { return false; }
+}
+function installLidRule() {
+  const user = os.userInfo().username;
+  if (!/^[A-Za-z0-9._-]+$/.test(user)) throw new Error('Unsupported user name for this setting.');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openuse-'));
+  const tmp = path.join(dir, 'rule');
+  fs.writeFileSync(tmp, `# Open Use: keep working with the lid closed. Delete this file to remove.\n${user} ALL=(root) NOPASSWD: ${PMSET} -a disablesleep 0, ${PMSET} -a disablesleep 1\n`, { mode: 0o644 });
+  const sh = `/usr/sbin/visudo -cf '${tmp}' && /usr/bin/install -m 0440 -o root -g wheel '${tmp}' '${LID_RULE}'`;
+  const script = `do shell script "${sh}" with administrator privileges with prompt "Open Use needs your password once so agents can keep working with the lid closed."`;
+  try {
+    require('child_process').execFileSync('/usr/bin/osascript', ['-e', script], { stdio: 'ignore', timeout: 120_000 });
+  } catch {
+    throw new Error('Not turned on: your Mac password is needed once for this setting.');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+  if (!lidRuleInstalled()) throw new Error('Couldn’t set up lid-closed mode.');
+}
+function applyAwake() {
+  if (config.enabled && awakeBlocker === null) awakeBlocker = powerSaveBlocker.start('prevent-app-suspension');
+  if (!config.enabled && awakeBlocker !== null) { powerSaveBlocker.stop(awakeBlocker); awakeBlocker = null; }
+  if (!isLaptop()) return;
+  const b = batteryState();
+  lidPaused = !!(config.enabled && config.lidClosed && !b.ac && b.percent < LID_MIN_BATTERY);
+  const want = !!(config.enabled && config.lidClosed && !lidPaused);
+  if (want === lidActive) return;
+  if (!want && lidActive === null && !config.lidClosed) { lidActive = false; return; } // never set up: nothing to undo
+  if (setDisableSleep(want)) lidActive = want;
+}
+ipcMain.handle('set-lid-closed', async (_e, on) => {
+  if (on && !lidRuleInstalled()) installLidRule();
+  config.lidClosed = !!on;
+  saveConfig();
+  applyAwake();
+  pushState();
+});
 
 // ---------------- Overlay ----------------
 // One transparent window per display. The ring shows only on the display the agent
@@ -597,6 +663,9 @@ async function snapshotState() {
     onboarded: !!config.onboarded,
     waitingAgent: waitingAgent && Date.now() - waitingAgent.at < 10 * 60_000 ? waitingAgent : null,
     ownCursor: config.ownCursor !== false,
+    lidClosed: !!config.lidClosed,
+    lidSupported: isLaptop(),
+    lidPaused,
     version: app.getVersion(),
     update: { status: update.status, version: update.version, progress: update.progress, error: update.error },
   };
@@ -897,6 +966,7 @@ app.on('second-instance', () => { if (win) { win.show(); win.focus(); } });
 app.on('activate', () => win && win.show());
 app.on('before-quit', () => (app.isQuitting = true));
 app.on('will-quit', () => {
+  if (lidActive) setDisableSleep(false); // never leave the Mac unable to sleep
   globalShortcut.unregisterAll();
   desktop.stop();
   browser.stop();
@@ -925,6 +995,10 @@ app.whenReady().then(async () => {
   }
 
   setupUpdates();
+  if (isLaptop() && config.lidClosed) lidActive = undefined; // force a fresh apply, in case a crash left sleep off
+  applyAwake();
+  for (const ev of ['on-ac', 'on-battery', 'resume']) powerMonitor.on(ev, applyAwake);
+  setInterval(applyAwake, 60_000);
   await refreshPermissions();
   await connect();
   setInterval(pushState, 5000);
