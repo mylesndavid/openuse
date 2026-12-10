@@ -81,9 +81,7 @@ const e2eDevice = new E2EDevice({
 });
 let e2eError = null;
 
-const link = new Link({
-  e2e: null, // set once the keys are loaded (needs the keychain, so after app ready)
-  requireE2E: () => !!config.e2eOnly,
+const linkOptions = () => ({
   getDevice: () => ({
     id: config.deviceId,
     name: config.deviceName,
@@ -96,11 +94,21 @@ const link = new Link({
   execute: runCall,
   getTools: () => agentDesktop.listTools().catch((err) => { console.warn('[open-use] agent-desktop unavailable:', err.message); return []; }),
 });
+const link = new Link({
+  ...linkOptions(),
+  e2e: null, // set once the keys are loaded (needs the keychain, so after app ready)
+  requireE2E: () => !!config.e2eOnly,
+});
+// Agents on this Mac reach it through the built-in server at 127.0.0.1, whatever the main server is.
+// It stays up across server changes, so switching to Cloud never cuts off a local agent mid-task.
+const localLink = new Link(linkOptions());
+const links = [link, localLink];
+const pushLinks = () => links.forEach((l) => l.pushState());
 link.on('status', () => pushState());
-link.on('remote-disable', () => setEnabled(false, { reason: 'Turned off from another computer' }));
+for (const l of links) l.on('remote-disable', () => setEnabled(false, { reason: 'Turned off from another computer' }));
 // An agent tried to work while Use is off: ask the owner, once a minute per agent at most.
 let waitingAgent = null; const askedAt = new Map();
-link.on('wants-use', ({ agent }) => {
+const onWantsUse = ({ agent }) => {
   if (config.enabled) return;
   const name = String(agent || 'An agent').slice(0, 40);
   waitingAgent = { name, at: Date.now() }; pushState();
@@ -110,7 +118,8 @@ link.on('wants-use', ({ agent }) => {
   n.on('action', () => setEnabled(true));
   n.on('click', () => openWindow());
   n.show();
-});
+};
+for (const l of links) l.on('wants-use', onWantsUse);
 
 function serverTarget() {
   if (config.server.mode === 'cloud') return { url: CLOUD_URL, key: config.cloud.ownerKey };
@@ -133,10 +142,13 @@ async function api(method, p, body) {
 }
 
 // ---------------- Relay (built-in) ----------------
+let relayBind = null;
 async function startRelay() {
+  const bind = `${config.builtin.shareOnNetwork ? '0.0.0.0' : '127.0.0.1'}:${config.builtin.port}`;
+  if (relay && relayBind === bind) return;
   await stopRelay();
   relayError = null;
-  if (config.server.mode !== 'builtin') return;
+  relayBind = bind;
   const { createRelay } = require('./relay/relay');
   relay = createRelay({ dataDir: path.join(app.getPath('userData'), 'relay'), ownerKey: config.builtin.ownerKey, log: console });
   relay.on((e) => {
@@ -152,6 +164,7 @@ async function startRelay() {
 async function stopRelay() {
   if (relay) await relay.close().catch(() => {});
   relay = null;
+  relayBind = null;
 }
 
 // Plug-and-play: the first launch creates a private Open Use Cloud account for this person.
@@ -182,6 +195,9 @@ async function connect() {
   await ensureCloudAccount();
   const t = serverTarget();
   link.connect(t.url, t.key);
+  const local = `http://127.0.0.1:${config.builtin.port}`;
+  if (config.server.mode === 'builtin' || !relay) localLink.close();
+  else if (!localLink.target || localLink.target.url !== local) localLink.connect(local, config.builtin.ownerKey);
 }
 
 // ---------------- Calls ----------------
@@ -327,7 +343,7 @@ function setEnabled(on, { minutes = null, reason = null } = {}) {
   config.enabledUntil = on && minutes ? Date.now() + minutes * 60_000 : null;
   if (config.enabledUntil) offTimer = setTimeout(() => setEnabled(false, { reason: 'Timer ended' }), minutes * 60_000);
   saveConfig();
-  link.pushState();
+  pushLinks();
   if (on) waitingAgent = null;
   if (!on) {
     hideOverlay(true);
@@ -855,14 +871,14 @@ ipcMain.handle('set-enabled', (_e, on, minutes) => setEnabled(on, { minutes }));
 ipcMain.handle('set-capability', (_e, name, on) => {
   config.capabilities[name] = !!on;
   saveConfig();
-  link.pushState();
+  pushLinks();
   pushState();
 });
 ipcMain.handle('set-overlay', (_e, on) => { config.overlay = !!on; saveConfig(); pushState(); });
 ipcMain.handle('rename', (_e, name) => {
   config.deviceName = String(name).trim().slice(0, 40) || config.deviceName;
   saveConfig();
-  link.pushState();
+  pushLinks();
   pushState();
 });
 ipcMain.handle('create-token', async (_e, body) => {
@@ -950,6 +966,7 @@ app.on('will-quit', () => {
   browser.stop();
   agentDesktop.stop();
   link.close();
+  localLink.close();
   stopRelay();
 });
 

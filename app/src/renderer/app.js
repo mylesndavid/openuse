@@ -92,7 +92,7 @@ function sidebar() {
   const onCount = comps.filter((c) => c.use_on).length;
   return `
   <aside class="sidebar">
-    <div class="brand">${mark(26)}<span class="name">Open Use</span><span class="ver">beta</span></div>
+    <div class="brand">${mark(26)}<span class="name">Open Use</span><span class="ver" title="Open Use version">v${esc(S.version || '')}</span></div>
 
     <div class="section-label">Computers <button data-act="add-computer" title="Add a computer">${icon('plus', 14)}</button></div>
     ${comps
@@ -388,7 +388,7 @@ function settingsView() {
     <div class="card">
       <div class="row">
         <div class="grow"><div class="t">Where agents connect</div><div class="d">${d.mode === 'cloud' ? 'Open Use Cloud — reachable from anywhere.' : d.mode === 'builtin' ? 'This Mac is the server. Local agents only.' : 'A relay you host yourself.'}</div></div>
-        <div class="seg"><button class="${d.mode === 'cloud' ? 'active' : ''}" data-act="mode" data-mode="cloud">${icon('cloud', 13)} Cloud</button><button class="${d.mode === 'builtin' ? 'active' : ''}" data-act="mode" data-mode="builtin">${icon('computer', 13)} This Mac</button><button class="${d.mode === 'remote' ? 'active' : ''}" data-act="mode" data-mode="remote">${icon('server', 13)} Self-hosted</button></div>
+        ${d.mode === 'cloud' && !ui.advancedServer ? `<button class="btn sm ghost" data-act="advanced-server">Advanced</button>` : `<div class="seg"><button class="${d.mode === 'cloud' ? 'active' : ''}" data-act="mode" data-mode="cloud">${icon('cloud', 13)} Cloud</button><button class="${d.mode === 'builtin' ? 'active' : ''}" data-act="mode" data-mode="builtin">${icon('computer', 13)} This Mac</button><button class="${d.mode === 'remote' ? 'active' : ''}" data-act="mode" data-mode="remote">${icon('server', 13)} Self-hosted</button></div>`}
       </div>
       ${
         d.mode === 'remote'
@@ -729,6 +729,7 @@ root.addEventListener('click', async (e) => {
         } finally { ui.inviteBusy = false; render.force = true; render(); }
         return;
       }
+      case 'advanced-server': ui.advancedServer = true; return render();
       case 'copy-invite': return copy(invitePrompt(ui.invite), 'Prompt copied');
       case 'ob-next': ui.ob = Math.min(2, ui.ob + 1); if (ui.obOpen && ui.ob === 2) { ui.obOpen = false; } render.force = true; return render();
       case 'ob-back': ui.ob = Math.max(0, ui.ob - 1); render.force = true; return render();
@@ -775,6 +776,7 @@ root.addEventListener('click', async (e) => {
       case 'mode': {
         const mode = el.dataset.mode;
         ui.serverDraft = { ...(ui.serverDraft || { url: S.server.url || '' }), mode };
+        if (S.server.mode === 'cloud' && mode !== 'cloud' && !confirm(mode === 'builtin' ? 'Switch to This Mac only? Agents in the cloud, on your phone or on other computers will lose access, and Connect agent prompts stop working. Agents on this Mac keep working.' : 'Switch to a self-hosted server? Agents connected through Open Use Cloud will lose access.')) return;
         if (mode !== 'remote' && S.server.mode !== mode) { await window.ou.setServer({ mode }); ui.serverDraft = null; toast(mode === 'cloud' ? 'Using Open Use Cloud' : 'Using this Mac only', mode === 'cloud' ? 'cloud' : 'computer'); }
         render.force = true;
         return render();
