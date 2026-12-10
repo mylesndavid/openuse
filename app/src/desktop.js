@@ -1,15 +1,18 @@
 'use strict';
 
-// Desktop control: screenshots via `screencapture`, input via the ou-input helper.
-// Agents see screenshots scaled to display points (capped at 1568px wide), and all
-// coordinates they send are in that image space.
+// Desktop control: screenshots via `screencapture` (macOS) or the screen-capture APIs
+// (Linux), input via the ou-input helper. Agents see screenshots scaled to display
+// points (capped at 1568px wide), and all coordinates they send are in that image space.
 
 const { spawn, execFile } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const readline = require('readline');
-const { screen, nativeImage } = require('electron');
+const { screen, nativeImage, desktopCapturer } = require('electron');
+
+const IS_MAC = process.platform === 'darwin';
+const IS_LINUX = process.platform === 'linux';
 
 const MAX_WIDTH = 1568;
 // Model clients shrink images above ~1.15 megapixels, which blurs small text and skews
@@ -21,9 +24,11 @@ const DEFAULT_WIDTH = 1024;
 const widthFor = (d, size) => Math.floor(size === 'large' ? Math.min(d.width, MAX_WIDTH, Math.sqrt(MAX_PIXELS * (d.width / d.height))) : Math.min(d.width, DEFAULT_WIDTH));
 
 class Desktop {
-  constructor({ helperPath, onPointer }) {
+  constructor({ helperPath, onPointer, listWindowsFallback }) {
     this.helperPath = helperPath;
     this.onPointer = onPointer || (() => {});
+    // Used when the X11 window list is unavailable (Wayland): read the accessibility tree instead.
+    this.listWindowsFallback = listWindowsFallback || null;
     this.ownCursor = true; // agent gets a drawn cursor; the user's pointer snaps back after clicks
     this.proc = null;
     this.seq = 0;
@@ -69,6 +74,7 @@ class Desktop {
     const primary = screen.getPrimaryDisplay();
     return [primary, ...screen.getAllDisplays().filter((d) => d.id !== primary.id)].map((d, i) => ({
       index: i + 1,
+      id: d.id,
       width: d.bounds.width,
       height: d.bounds.height,
       x: d.bounds.x,
@@ -85,6 +91,7 @@ class Desktop {
   }
 
   async capture(display) {
+    if (!IS_MAC) return this.captureLinux(display);
     const file = path.join(os.tmpdir(), `open-use-shot-${process.pid}-${Date.now()}.png`);
     await new Promise((resolve, reject) =>
       execFile('/usr/sbin/screencapture', ['-x', '-C', '-t', 'png', '-D', String(display), file], (err) => (err ? reject(err) : resolve()))
@@ -93,6 +100,55 @@ class Desktop {
     fs.rm(file, () => {});
     if (img.isEmpty()) throw new Error('Screenshot failed. Grant Screen Recording to Open Use in System Settings → Privacy & Security.');
     return img;
+  }
+
+  // Linux: Electron's screen capture (X11 directly; Wayland through the desktop portal,
+  // which asks the owner once per session). If that is unavailable — a bare X server with
+  // no portal, a missing PipeWire — fall back to whichever screenshot tool is installed.
+  async captureLinux(display) {
+    const d = this.displays()[display - 1] || this.displays()[0];
+    const f = d.scaleFactor || 1;
+    const want = { width: Math.max(1, Math.round(d.width * f)), height: Math.max(1, Math.round(d.height * f)) };
+    let img = null;
+    try {
+      const sources = await desktopCapturer.getSources({
+        types: ['screen'],
+        thumbnailSize: want,
+        fetchWindowIcons: false,
+      });
+      const byId = sources.find((s) => String(s.display_id) === String(d.id));
+      const src = byId || sources[display - 1];
+      if (src && src.thumbnail && !src.thumbnail.isEmpty()) img = src.thumbnail;
+    } catch { /* fall through to the tools below */ }
+    if (img && !img.isEmpty()) return img;
+
+    const file = path.join(os.tmpdir(), `open-use-shot-${process.pid}-${Date.now()}.png`);
+    const crop = `${Math.round(d.width * f)}x${Math.round(d.height * f)}+${Math.round(d.x * f)}+${Math.round(d.y * f)}`;
+    const trials = [
+      ['grim', ['-g', `${crop}`, file]], // wlroots compositors
+      ['import', ['-window', 'root', file]], // ImageMagick, X11
+      ['scrot', ['-o', file]], // X11
+    ];
+    for (const [bin, args] of trials) {
+      const ok = await new Promise((resolve) => execFile(bin, args, (err) => resolve(!err)));
+      if (!ok) continue;
+      const shot = nativeImage.createFromPath(file);
+      fs.rm(file, () => {});
+      if (!shot.isEmpty()) {
+        // `import`/`scrot` give the whole root; crop this display out of it.
+        const size = shot.getSize();
+        if (size.width > d.width * f + 2 || size.height > d.height * f + 2) {
+          const rect = { x: Math.round(d.x * f), y: Math.round(d.y * f), width: Math.round(d.width * f), height: Math.round(d.height * f) };
+          rect.x = Math.max(0, Math.min(rect.x, size.width - 1));
+          rect.y = Math.max(0, Math.min(rect.y, size.height - 1));
+          rect.width = Math.max(8, Math.min(rect.width, size.width - rect.x));
+          rect.height = Math.max(8, Math.min(rect.height, size.height - rect.y));
+          return shot.crop(rect);
+        }
+        return shot;
+      }
+    }
+    throw new Error('Screenshot failed. On Wayland, accept the screen-sharing prompt; on X11 make sure Electron can read the display (XWayland is fine).');
   }
 
   async screenshot({ display = 1, size: wanted } = {}) {
@@ -143,6 +199,7 @@ class Desktop {
     };
     if (tool === 'click' || tool === 'move_mouse' || (tool === 'scroll' && args.x !== undefined)) inside('x', 'y');
     if (tool === 'drag') { inside('from_x', 'from_y'); inside('to_x', 'to_y'); }
+    const sz = { sw: dd.width, sh: dd.height }; // uinput maps points onto the display
     const after = async (note, extra = {}) => {
       if (!args.screenshot) return { content: [{ type: 'text', text: note }], ...extra };
       await sleep(350);
@@ -185,13 +242,13 @@ class Desktop {
         const p = this.toGlobal(args.x, args.y, display);
         this.onPointer({ kind: 'click', ...p });
         if (this.ownCursor) await sleep(380); // let the drawn cursor arrive first
-        await this.send('click', { x: p.x, y: p.y, button: args.button || 'left', clicks: args.clicks || 1, modifiers: args.modifiers || [], restore: this.ownCursor });
+        await this.send('click', { x: p.x, y: p.y, button: args.button || 'left', clicks: args.clicks || 1, modifiers: args.modifiers || [], restore: this.ownCursor, ...sz });
         return after(`Clicked ${args.button || 'left'}${(args.clicks || 1) > 1 ? ` ×${args.clicks}` : ''} at (${args.x}, ${args.y}).`, { point: p });
       }
       case 'move_mouse': {
         const p = this.toGlobal(args.x, args.y, display);
         this.onPointer({ kind: 'move', ...p });
-        await this.send('move', p);
+        await this.send('move', { ...p, ...sz });
         return after(`Pointer at (${args.x}, ${args.y}).`, { point: p });
       }
       case 'drag': {
@@ -199,13 +256,13 @@ class Desktop {
         const b = this.toGlobal(args.to_x, args.to_y, display);
         this.onPointer({ kind: 'drag', ...a, toX: b.x, toY: b.y });
         if (this.ownCursor) await sleep(300);
-        await this.send('drag', { fromX: a.x, fromY: a.y, toX: b.x, toY: b.y, restore: this.ownCursor });
+        await this.send('drag', { fromX: a.x, fromY: a.y, toX: b.x, toY: b.y, restore: this.ownCursor, ...sz });
         return after(`Dragged from (${args.from_x}, ${args.from_y}) to (${args.to_x}, ${args.to_y}).`, { point: b });
       }
       case 'scroll': {
         const req = { dx: Number(args.dx || 0), dy: args.dy === undefined ? 5 : Number(args.dy) };
         if (args.x !== undefined && args.y !== undefined) {
-          Object.assign(req, this.toGlobal(args.x, args.y, display));
+          Object.assign(req, this.toGlobal(args.x, args.y, display), sz);
           this.onPointer({ kind: 'scroll', x: req.x, y: req.y });
           req.restore = this.ownCursor;
           if (this.ownCursor) await sleep(300);
@@ -222,8 +279,14 @@ class Desktop {
         await this.send('keys', { keys: String(args.keys) });
         return after(`Pressed ${args.keys}.`);
       case 'open_app': {
-        const argv = args.target ? (args.name ? ['-a', args.name, args.target] : [args.target]) : ['-a', String(args.name || '')];
         if (!args.target && !args.name) throw new Error('Pass name or target.');
+        if (!IS_MAC) {
+          await openLinux(args.name, args.target);
+          await sleep(900);
+          this.onPointer({ kind: 'look', display: dd });
+          return after(`Opened ${args.name || args.target}.`);
+        }
+        const argv = args.target ? (args.name ? ['-a', args.name, args.target] : [args.target]) : ['-a', String(args.name || '')];
         await new Promise((resolve, reject) =>
           execFile('/usr/bin/open', argv, (err, _o, stderr) => (err ? reject(new Error(stderr.trim() || err.message)) : resolve()))
         );
@@ -233,7 +296,14 @@ class Desktop {
       case 'list_windows': {
         // Each window with the display it's on and its bounds in that display's screenshot
         // coordinates, so windows on a second monitor are directly clickable with display: N.
-        const { windows } = await this.send('windows');
+        let windows;
+        try {
+          ({ windows } = await this.send('windows'));
+        } catch (err) {
+          const alt = this.listWindowsFallback ? await this.listWindowsFallback().catch(() => null) : null;
+          if (alt) return { content: [{ type: 'text', text: alt }] };
+          throw err;
+        }
         const ds = this.displays();
         const rows = windows.map((w) => {
           const cx = w.x + w.width / 2, cy = w.y + w.height / 2;
@@ -255,4 +325,109 @@ class Desktop {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-module.exports = { Desktop };
+// ---------------------------------------------------------------- Linux: opening apps
+// macOS has `open -a <name>`; Linux has .desktop files. Read the entry, strip the field
+// codes from Exec, and launch it detached so it outlives nothing in particular.
+
+function dataDirs() {
+  const home = process.env.HOME || os.homedir();
+  const dirs = [
+    path.join(process.env.XDG_DATA_HOME || path.join(home, '.local', 'share'), 'applications'),
+    '/usr/local/share/applications',
+    '/usr/share/applications',
+    path.join(home, '.local/share/flatpak/exports/share/applications'),
+    '/var/lib/flatpak/exports/share/applications',
+  ];
+  for (const d of (process.env.XDG_DATA_DIRS || '').split(':')) {
+    if (d) dirs.push(path.join(d, 'applications'));
+  }
+  return dirs.filter((d) => { try { return fs.statSync(d).isDirectory(); } catch { return false; } });
+}
+
+function readEntry(file) {
+  let text;
+  try { text = fs.readFileSync(file, 'utf8'); } catch { return null; }
+  // Only the [Desktop Entry] group describes launchable apps.
+  const group = text.split(/^\[/m).find((g) => g.startsWith('Desktop Entry]'));
+  if (!group) return null;
+  const kv = {};
+  for (const line of group.split('\n')) {
+    const m = /^([A-Za-z0-9-]+)\s*=\s*(.*)$/.exec(line.trim());
+    if (m && !(m[1] in kv)) kv[m[1]] = m[2];
+  }
+  if ((kv.Type && kv.Type !== 'Application') || kv.NoDisplay === 'true' || kv.Hidden === 'true') return null;
+  const name = (kv.Name || '').trim();
+  const exec = (kv.Exec || '').trim();
+  if (!name || !exec) return null;
+  const id = path.basename(file).replace(/\.desktop$/, '');
+  const words = new Set([name, id, ...(kv.Keywords || '').split(';')].map((s) => s.trim().toLowerCase()).filter(Boolean));
+  if (kv.StartupWMClass) words.add(kv.StartupWMClass.trim().toLowerCase());
+  return { file, id, name, exec, terminal: kv.Terminal === 'true', words };
+}
+
+function desktopEntries() {
+  const out = [];
+  for (const dir of dataDirs()) {
+    let names = [];
+    try { names = fs.readdirSync(dir); } catch { continue; }
+    for (const n of names) {
+      const full = path.join(dir, n);
+      if (n.endsWith('.desktop')) {
+        const e = readEntry(full);
+        if (e) out.push(e);
+      } else {
+        // applications/kde4, applications/vendor subdirectories
+        try {
+          for (const sub of fs.readdirSync(full)) {
+            if (!sub.endsWith('.desktop')) continue;
+            const e = readEntry(path.join(full, sub));
+            if (e) out.push(e);
+          }
+        } catch {}
+      }
+    }
+  }
+  return out;
+}
+
+function execArgv(exec, target) {
+  const hasFileCode = /%[fFuU]/.test(exec);
+  const cleaned = exec
+    .replace(/%[fFuUdDnNickvm]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const argv = cleaned.match(/(?:[^\s"']+|"[^"]*"|'[^']*')+/g) || [];
+  const words = argv.map((w) => w.replace(/^["']|["']$/g, ''));
+  if (target && hasFileCode) words.push(target);
+  return words;
+}
+
+function openLinux(name, target) {
+  return new Promise((resolve, reject) => {
+    // No app named: hand a file or URL to the desktop's default handler.
+    if (!name) {
+      if (!target) return reject(new Error('Pass name or target.'));
+      const p = spawn('xdg-open', [String(target)], { detached: true, stdio: 'ignore' });
+      p.on('error', (e) => reject(new Error(`Could not open ${target}: ${e.message}`)));
+      p.on('spawn', () => { p.unref(); resolve(); });
+      return;
+    }
+    const want = String(name).trim().toLowerCase();
+    const entries = desktopEntries();
+    const entry = entries.find((e) => e.name.toLowerCase() === want)
+      || entries.find((e) => e.id.toLowerCase() === want)
+      || entries.find((e) => e.words.has(want))
+      || entries.find((e) => e.name.toLowerCase().startsWith(want));
+    if (!entry) {
+      return reject(new Error(`No application named "${name}". Install it, or list what is available with the desktop_list_apps tool.`));
+    }
+    const argv = execArgv(entry.exec, target);
+    const cmd = entry.terminal ? (process.env.TERMINAL || 'x-terminal-emulator') : argv.shift();
+    const args = entry.terminal ? ['-e', ...argv] : argv;
+    const child = spawn(cmd, args, { detached: true, stdio: 'ignore' });
+    child.on('error', (e) => reject(new Error(`Could not launch ${entry.name}: ${e.message}`)));
+    child.on('spawn', () => { child.unref(); resolve(); });
+  });
+}
+
+module.exports = { Desktop, _test: { desktopEntries, execArgv, openLinux } };

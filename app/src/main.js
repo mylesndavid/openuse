@@ -20,16 +20,42 @@ const RES = DEV ? path.join(__dirname, '..', 'build') : process.resourcesPath;
 const HELPER = path.join(RES, 'ou-input');
 const AD_BIN = path.join(RES, 'agent-desktop', 'agent-desktop');
 const ASSETS = path.join(__dirname, 'assets');
-const KILL_SHORTCUT = 'CommandOrControl+Shift+Escape';
+const IS_MAC = process.platform === 'darwin';
+const IS_LINUX = process.platform === 'linux';
+// Stop-instantly is the app's safety promise, so a key that is already taken by the
+// desktop must not silently leave the user without one: try a short list and use the
+// first that binds, then report the label that actually works.
+const KILL_CHOICES = IS_MAC
+  ? [{ keys: 'CommandOrControl+Shift+Escape', label: '⌘⇧esc', caps: ['⌘', '⇧', 'esc'] }]
+  : [
+      { keys: 'Control+Shift+Escape', label: 'Ctrl+Shift+Esc', caps: ['Ctrl', 'Shift', 'Esc'] },
+      { keys: 'Control+Alt+Shift+Escape', label: 'Ctrl+Alt+Shift+Esc', caps: ['Ctrl', 'Alt', 'Shift', 'Esc'] },
+      { keys: 'Control+Shift+Backspace', label: 'Ctrl+Shift+Backspace', caps: ['Ctrl', 'Shift', 'Backspace'] },
+    ];
+let killKeys = KILL_CHOICES[0].keys;
+let KILL_LABEL = KILL_CHOICES[0].label;
+let KILL_CAPS = KILL_CHOICES[0].caps;
+
+// A Wayland session only hands out pixels through the desktop portal, and Chromium's
+// PipeWire capturer is what speaks to it. Harmless on X11, required on Wayland.
+if (IS_LINUX && (process.env.XDG_SESSION_TYPE === 'wayland' || process.env.WAYLAND_DISPLAY)) {
+  app.commandLine.appendSwitch('enable-features', 'WebRTCPipeWireCapturer');
+}
 const CLOUD_URL = process.env.OPEN_USE_CLOUD || 'https://openuse.sh';
 
 // ---------------- Config ----------------
 const CONFIG_FILE = path.join(app.getPath('userData'), 'config.json');
 function computerName() {
-  try { return require('child_process').execFileSync('/usr/sbin/scutil', ['--get', 'ComputerName']).toString().trim(); } catch { return os.hostname().replace(/\.local$/, '').replace(/-/g, ' '); }
+  try {
+    if (IS_MAC) return require('child_process').execFileSync('/usr/sbin/scutil', ['--get', 'ComputerName']).toString().trim();
+    const pretty = require('child_process').execFileSync('hostnamectl', ['--json=short'], { timeout: 2000 }).toString();
+    const name = JSON.parse(pretty).Hostname;
+    if (name) return String(name);
+  } catch {}
+  return os.hostname().replace(/\.local$/, '').replace(/-/g, ' ');
 }
 const defaults = () => ({
-  deviceId: 'mac_' + crypto.randomBytes(6).toString('hex'),
+  deviceId: (IS_MAC ? 'mac_' : IS_LINUX ? 'linux_' : 'win_') + crypto.randomBytes(6).toString('hex'),
   deviceName: computerName(),
   enabled: false,
   enabledUntil: null,
@@ -77,7 +103,22 @@ for (const level of ['log', 'info', 'warn', 'error']) {
 }
 let permissions = { accessibility: false, screenRecording: false, automation: false, appManagement: false };
 
-const desktop = new Desktop({ helperPath: HELPER, onPointer: (p) => showOverlayPointer(p) });
+const desktop = new Desktop({
+  helperPath: HELPER,
+  onPointer: (p) => showOverlayPointer(p),
+  // Wayland has no window list by design; the accessibility tree can still enumerate
+  // windows, so reuse the same source the desktop_* tools see.
+  listWindowsFallback: async () => {
+    if (!agentDesktop.has('desktop_list_windows')) await agentDesktop.listTools().catch(() => []);
+    if (!agentDesktop.has('desktop_list_windows')) return null;
+    const r = await agentDesktop.call('desktop_list_windows', {}).catch(() => null);
+    const c = r && (r.content || []).find((x) => x.type === 'text');
+    if (!c) return null;
+    return `${c.text}
+
+Windows are listed from the accessibility tree, so their bounds are approximate. Screenshot the display and use image coordinates for click and drag.`;
+  },
+});
 desktop.ownCursor = config.ownCursor !== false;
 const agentDesktop = new AgentDesktop({ binPath: AD_BIN });
 const browser = new Browser({ profileDir: path.join(app.getPath('userData'), 'browser-profile'), onPointer: (p) => showOverlayPointer(p) });
@@ -95,8 +136,8 @@ const linkOptions = () => ({
   getDevice: () => ({
     id: config.deviceId,
     name: config.deviceName,
-    model: macModel(),
-    os: `macOS ${os.release()}`,
+    model: deviceModel(),
+    os: osName(),
     capabilities: Object.entries(config.capabilities).filter(([, v]) => v).map(([k]) => k),
     displays: desktop.displays().map((d) => ({ index: d.index, width: d.width, height: d.height })),
   }),
@@ -124,7 +165,7 @@ const onWantsUse = ({ agent }) => {
   waitingAgent = { name, at: Date.now() }; pushState();
   if (Date.now() - (askedAt.get(name) || 0) < 60_000 || !Notification.isSupported()) return;
   askedAt.set(name, Date.now());
-  const n = new Notification({ title: `${name} wants to use this Mac`, body: 'Use is off, so it’s waiting. Turn it on to let it work.', actions: [{ type: 'button', text: 'Turn on' }], closeButtonText: 'Not now' });
+  const n = new Notification({ title: `${name} wants to use this ${IS_MAC ? 'Mac' : 'computer'}`, body: 'Use is off, so it’s waiting. Turn it on to let it work.', actions: [{ type: 'button', text: 'Turn on' }], closeButtonText: 'Not now' });
   n.on('action', () => setEnabled(true));
   n.on('click', () => openWindow());
   n.show();
@@ -261,7 +302,7 @@ async function runCall(msg) {
   try {
     if (scope === 'desktop' && !/^(desktop_(status|version|skills_|session_|list_apps)|list_windows)/.test(msg.tool)) {
       const sess = await desktop.send('session').catch(() => null);
-      if (sess && sess.locked) throw new Error(`${config.deviceName}'s screen is locked, so macOS hides its apps and screenshots are black. Ask the owner to unlock it. Browser tools still work while it's locked.`);
+      if (sess && sess.locked) throw new Error(`${config.deviceName}'s screen is locked, so ${IS_MAC ? 'macOS' : 'the desktop'} hides its apps and screenshots are blank. Ask the owner to unlock it. Browser tools still work while it's locked.`);
     }
     if (ax) {
       let r = await agentDesktop.call(msg.tool, msg.args || {});
@@ -347,6 +388,7 @@ async function runBatch(msg) {
 // is using the mouse or keyboard right now, pause and tell the agent instead of fighting them.
 const HANDS_OFF_TOOLS = new Set(['click', 'move_mouse', 'drag', 'scroll', 'type_text', 'press_keys']);
 let lastInjectAt = 0;
+let handsOffWarned = false;
 // Waits up to 8 seconds for the owner to pause before giving up, so agents don't have to retry.
 async function checkHandsOff() {
   if (config.handsOff === false) return;
@@ -354,6 +396,16 @@ async function checkHandsOff() {
   for (;;) {
     const r = await desktop.send('activity').catch(() => null);
     if (!r) break;
+    // No idle clock (unsupported session, or the probe failed) is not evidence that
+    // someone is typing: null coerces to 0 and reads as "input just now", which would
+    // refuse every call forever. Treat unknown as "carry on".
+    if (r.supported === false || !Number.isFinite(r.mouse) || !Number.isFinite(r.keys)) {
+      if (!handsOffWarned) {
+        handsOffWarned = true;
+        console.warn('[open-use] idle time is unavailable here; hands-off pausing is disabled for this session');
+      }
+      break;
+    }
     const sinceInject = (Date.now() - lastInjectAt) / 1000;
     const userMouse = r.mouse < 1.5 && r.mouse < sinceInject - 0.4;
     const userKeys = r.keys < 1.5 && r.keys < sinceInject - 0.4;
@@ -475,7 +527,7 @@ function showOverlay(agent, label, keepTimer = false) {
   const w = activeOverlay();
   if (!w) return;
   if (!w.isVisible()) w.showInactive();
-  sendTo(w, { type: 'active', agent, label, shortcut: '⌘⇧esc' });
+  sendTo(w, { type: 'active', agent, label, shortcut: KILL_LABEL, shortcutCaps: KILL_CAPS });
   if (keepTimer && overlayIdle) return;
   clearTimeout(overlayIdle);
   overlayIdle = setTimeout(() => !inFlight && hideOverlay(), SESSION_IDLE_MS);
@@ -526,6 +578,9 @@ async function settingsWindowBounds() {
   return null;
 }
 async function showDragHelper(which) {
+  // The drag tile exists to drop the app into a macOS privacy list. Linux grants access
+  // through group membership and the portal, so there is nothing to drag onto.
+  if (!IS_MAC) return;
   closeDragHelper();
   dragFor = which;
   const W = 340, H = which === 'appManagement' ? 132 : 116;
@@ -568,8 +623,7 @@ function createWindow() {
     minWidth: 880,
     minHeight: 600,
     title: 'Open Use',
-    titleBarStyle: 'hiddenInset',
-    trafficLightPosition: { x: 18, y: 18 },
+    ...(IS_MAC ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 18, y: 18 } } : {}),
     backgroundColor: '#07080b',
     show: false,
     icon: path.join(ASSETS, 'icon.png'),
@@ -686,7 +740,8 @@ async function snapshotState() {
     tokens,
     activity: activity.slice().reverse(),
     lastShot,
-    shortcut: '⌘⇧esc',
+    shortcut: KILL_LABEL,
+    platform: process.platform,
     onboarded: !!config.onboarded,
     waitingAgent: waitingAgent && Date.now() - waitingAgent.at < 10 * 60_000 ? waitingAgent : null,
     ownCursor: config.ownCursor !== false,
@@ -718,7 +773,7 @@ function mcpUrls() {
   if (config.server.mode === 'cloud') return [{ label: 'Open Use Cloud', url: CLOUD_URL + '/mcp' }];
   if (config.server.mode === 'remote') return [{ label: 'Your server', url: config.server.url.replace(/\/+$/, '') + '/mcp' }];
   const port = config.builtin.port;
-  const urls = [{ label: 'This Mac', url: `http://127.0.0.1:${port}/mcp` }];
+  const urls = [{ label: IS_MAC ? 'This Mac' : 'This computer', url: `http://127.0.0.1:${port}/mcp` }];
   if (config.builtin.shareOnNetwork) {
     for (const addrs of Object.values(os.networkInterfaces())) {
       for (const a of addrs || []) {
@@ -740,6 +795,43 @@ function macModel() {
   try { name = require('child_process').execFileSync('/usr/sbin/system_profiler', ['SPHardwareDataType', '-detailLevel', 'mini'], { timeout: 4000 }).toString().match(/Model Name:\s*(.+)/)?.[1]?.trim() || ''; } catch {}
   modelCache = name || (/Macmini/i.test(m) ? 'Mac mini' : /MacBookPro/i.test(m) ? 'MacBook Pro' : /MacBookAir/i.test(m) ? 'MacBook Air' : /iMac/i.test(m) ? 'iMac' : /MacPro/i.test(m) ? 'Mac Pro' : 'Mac');
   return modelCache;
+}
+
+// Linux has no single "model" call: DMI gives the vendor's product name on real hardware,
+// and falls back to a generic string inside most VMs.
+function deviceModel() {
+  if (IS_MAC) return macModel();
+  if (modelCache) return modelCache;
+  const read = (f) => { try { return fs.readFileSync(f, 'utf8').trim(); } catch { return ''; } };
+  const vendor = read('/sys/devices/virtual/dmi/id/sys_vendor');
+  const product = read('/sys/devices/virtual/dmi/id/product_name');
+  const version = read('/sys/devices/virtual/dmi/id/product_version');
+  let name = [vendor, product].filter(Boolean).join(' ').trim();
+  if (!name || /to be filled|default string|system product/i.test(name)) {
+    name = read('/sys/firmware/devicetree/base/model').replace(/\0/g, '').trim();
+  }
+  if (!name) name = osName();
+  // DMI often reports "Version 1.0"; the word adds nothing next to the product name.
+  const tidy = (v) => v.replace(/^version\s+/i, '').trim();
+  modelCache = [name, version && !/to be filled|default string/i.test(version) ? tidy(version) : ''].filter(Boolean).join(' ') || 'Linux PC';
+  return modelCache;
+}
+
+function osRelease() {
+  try {
+    const text = fs.readFileSync('/etc/os-release', 'utf8');
+    const out = {};
+    for (const line of text.split('\n')) {
+      const m = /^([A-Z_]+)="?([^"]*)"?$/.exec(line.trim());
+      if (m) out[m[1]] = m[2];
+    }
+    return out;
+  } catch { return {}; }
+}
+function osName() {
+  if (IS_MAC) return `macOS ${os.release()}`;
+  const rel = osRelease();
+  return rel.PRETTY_NAME || rel.NAME || `Linux ${os.release()}`;
 }
 
 function freshStatus() {
@@ -779,6 +871,30 @@ async function refreshAutomation(prompt = false) {
   } catch {} finally { autoBusy = false; }
 }
 async function refreshPermissions(opts) {
+  if (!IS_MAC) {
+    const r = await freshStatus().catch(() => null);
+    if (!r) {
+      // No helper at all: nothing can drive the desktop, but say so instead of pretending.
+      permissions = { ...permissions, accessibility: false, screenRecording: false, automation: false, appManagement: false, input: false, hint: 'The input helper is missing from this build. Rebuild it with npm run native:linux.' };
+      return permissions;
+    }
+    permissions = {
+      ...permissions,
+      accessibility: !!r.accessibility,   // the AI agent reads apps through AT-SPI
+      screenRecording: !!r.screenRecording, // screenshots are possible
+      automation: false,                  // Apple Events do not exist here
+      appManagement: false,               // nor does the TCC app-management list
+      input: !!r.backend && r.backend !== 'none',
+      session: r.session,
+      backend: r.backend,
+      x11: !!r.x11,
+      uinput: !!r.uinput,
+      capabilities: r.capabilities || {},
+      detail: r.accessibilityDetail || '',
+      hint: linuxHint(r),
+    };
+    return permissions;
+  }
   try {
     const r = opts ? await desktop.permissions(opts) : await freshStatus();
     permissions = { ...permissions, accessibility: !!r.accessibility, screenRecording: !!r.screenRecording, appManagement: !!config.appManagement };
@@ -790,6 +906,36 @@ async function refreshPermissions(opts) {
     };
   }
   return permissions;
+}
+
+// What is missing, in the terms the owner can act on: one line, copy-pasteable, and it
+// must not name a step that is already done. The probe's own error is appended when the
+// cause is not one of the known ones.
+function linuxHint(r) {
+  if (!r) return '';
+  const missing = [];
+  const detail = String(r.detail || '');
+  if (!r.accessibility) {
+    if (/no D-Bus client tool/i.test(detail)) {
+      missing.push('install a D-Bus client tool so the app can query the accessibility bus (sudo apt install libglib2.0-bin), then log out and back in');
+    } else if (r.session === 'none' || /no session bus|no X display/i.test(detail)) {
+      missing.push('run Open Use inside your logged-in desktop session, not from a bare SSH shell or a service');
+    } else if (/at-spi|a11y|not found|not activatable/i.test(detail)) {
+      missing.push('install the accessibility bus (sudo apt install at-spi2-core), then log out and back in');
+    } else if (/toolkit-accessibility/i.test(detail)) {
+      missing.push('turn on toolkit accessibility (gsettings set org.gnome.desktop.interface toolkit-accessibility true)');
+    } else {
+      missing.push('make the accessibility bus reachable — try: gdbus call --session --dest org.a11y.Bus --object-path /org/a11y/bus --method org.a11y.Bus.GetAddress');
+    }
+    if (detail && !/^(ok|env)$/.test(detail)) missing.push(`bus said: ${detail.slice(0, 160)}`);
+  }
+  if (r.session === 'wayland' && !r.uinput) {
+    missing.push('on Wayland, native apps only take clicks through /dev/uinput — add yourself to the input group (sudo usermod -aG input $USER) and log back in');
+  }
+  if (r.backend === 'none') {
+    missing.push('let the app reach your display: run it inside your desktop session (DISPLAY=:0 for X11)');
+  }
+  return missing.length ? `To let agents control this computer: ${missing.join('; ')}.` : '';
 }
 
 function notify(title, body) {
@@ -855,7 +1001,7 @@ const agoText = (t) => {
 function menuItems({ forTray }) {
   const on = config.enabled;
   const until = on && config.enabledUntil ? ` until ${new Date(config.enabledUntil).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}` : '';
-  const conn = link.status === 'online' ? (config.server.mode === 'cloud' ? 'Connected to openuse.sh' : config.server.mode === 'builtin' ? 'This Mac only' : 'Connected to your server') : (link.error || 'Connecting…');
+  const conn = link.status === 'online' ? (config.server.mode === 'cloud' ? 'Connected to openuse.sh' : config.server.mode === 'builtin' ? (IS_MAC ? 'This Mac only' : 'This computer only') : 'Connected to your server') : (link.error || 'Connecting…');
   const tokens = (lastGood.tokens || []).slice().sort((a, b) => (b.lastUsedAt || 0) - (a.lastUsedAt || 0));
   const last = (lastGood.activity || []).filter((a) => a.computerId === config.deviceId).slice(-1)[0];
   const perms = !permissions.accessibility || !permissions.screenRecording;
@@ -913,9 +1059,12 @@ function updateTray() {
   ]));
 }
 function trayIcon(on) {
-  const file = path.join(ASSETS, on ? 'trayOnTemplate.png' : 'trayTemplate.png');
+  const file = IS_MAC
+    ? path.join(ASSETS, on ? 'trayOnTemplate.png' : 'trayTemplate.png')
+    : path.join(ASSETS, on ? 'icon.png' : 'iconOff.png');
   const img = fs.existsSync(file) ? nativeImage.createFromPath(file) : nativeImage.createEmpty();
-  img.setTemplateImage(true);
+  if (IS_MAC) img.setTemplateImage(true);
+  else if (!img.isEmpty()) return img.resize({ width: 22, height: 22 }); // tray icons are square and small
   return img;
 }
 
@@ -948,6 +1097,11 @@ ipcMain.handle('disable-device', async (_e, id) => {
 });
 ipcMain.handle('forget-device', async (_e, id) => { await api('DELETE', `/api/devices/${id}`); pushState(); });
 ipcMain.handle('permissions', async (_e, which) => {
+  if (!IS_MAC) {
+    // No System Settings panes here: re-probe and hand back the next step as text.
+    await refreshPermissions();
+    return permissions;
+  }
   if (which === 'accessibility') {
     await refreshPermissions({ prompt: true });
     if (!permissions.accessibility) { shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility'); showDragHelper('accessibility'); }
@@ -1055,12 +1209,32 @@ app.whenReady().then(async () => {
   createOverlay();
   updateDockIcon();
   for (const ev of ['display-added', 'display-removed', 'display-metrics-changed']) screen.on(ev, () => createOverlay());
-  tray = new Tray(trayIcon(config.enabled));
-  updateTray();
+  // A missing tray host (GNOME without the AppIndicator extension, a bare session) must
+  // not stop the app from starting: the window and the overlay still work without one.
+  try {
+    tray = new Tray(trayIcon(config.enabled));
+    updateTray();
+  } catch (err) {
+    console.warn('[open-use] no system tray available here:', err.message);
+  }
 
-  globalShortcut.register(KILL_SHORTCUT, () => {
-    if (config.enabled) setEnabled(false, { reason: `Turned off with ${'⌘⇧esc'}. Agents can't control this Mac.` });
-  });
+  const stop = () => {
+    if (config.enabled) setEnabled(false, { reason: `Turned off with ${KILL_LABEL}. Agents can't control this computer.` });
+  };
+  let boundKeys = null;
+  for (const choice of KILL_CHOICES) {
+    if (!globalShortcut.register(choice.keys, stop)) continue;
+    boundKeys = choice.keys;
+    killKeys = choice.keys;
+    KILL_LABEL = choice.label;
+    KILL_CAPS = choice.caps;
+    break;
+  }
+  if (!boundKeys) {
+    console.warn('[open-use] no stop shortcut could be registered on this desktop; turn Use off from the window or tray');
+  } else if (boundKeys !== KILL_CHOICES[0].keys) {
+    console.warn(`[open-use] ${KILL_CHOICES[0].label} was taken, so the stop shortcut is now ${KILL_LABEL}`);
+  }
 
   if (config.enabledUntil) {
     const left = config.enabledUntil - Date.now();
@@ -1079,7 +1253,7 @@ app.whenReady().then(async () => {
     const gained = [];
     if (permissions.accessibility && !before.accessibility) gained.push('Accessibility');
     if (permissions.screenRecording && !before.screenRecording) gained.push('Screen Recording');
-    if (Date.now() - lastAutoCheck > 6000) { lastAutoCheck = Date.now(); refreshAutomation(false); }
+    if (IS_MAC && Date.now() - lastAutoCheck > 6000) { lastAutoCheck = Date.now(); refreshAutomation(false); }
     if (permissions.automation && !before.automation) gained.push('Automation');
     if (dragFor && ((dragFor === 'accessibility' && permissions.accessibility) || (dragFor === 'screen' && permissions.screenRecording))) closeDragHelper();
     if (gained.length) {
@@ -1091,7 +1265,10 @@ app.whenReady().then(async () => {
   };
   // Check often while something is missing, rarely once everything is allowed.
   (function loop() {
-    pollPerms().finally(() => setTimeout(loop, permissions.accessibility && permissions.screenRecording && permissions.automation ? 15000 : 1500));
+    const settled = IS_MAC
+      ? permissions.accessibility && permissions.screenRecording && permissions.automation
+      : permissions.accessibility && permissions.screenRecording;
+    pollPerms().finally(() => setTimeout(loop, settled ? 15000 : 1500));
   })();
 
   // Dev hook: render the UI to a PNG without a visible display (used for design QA).

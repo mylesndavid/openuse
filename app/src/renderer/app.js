@@ -45,7 +45,12 @@ async function copy(text, what = 'Copied') {
 }
 
 const { AGENTS, agentById, agentFor, aico } = window.OU;
-const stopKeys = (lg = false) => `<span class="keys${lg ? ' lg' : ''}" title="Command Shift Escape"><kbd>⌘</kbd><kbd>⇧</kbd><kbd>esc</kbd></span>`;
+// State carries the platform; before the first push assume macOS so nothing flashes.
+const isMac = () => !S || S.platform !== 'linux';
+const hostWord = () => (isMac() ? 'Mac' : 'computer');
+const stopKeys = (lg = false) => (isMac()
+  ? `<span class="keys${lg ? ' lg' : ''}" title="Command Shift Escape"><kbd>⌘</kbd><kbd>⇧</kbd><kbd>esc</kbd></span>`
+  : `<span class="keys${lg ? ' lg' : ''}" title="Control Shift Escape"><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>Esc</kbd></span>`);
 const miniSwitch = (on) => `<span class="mini-sw ${on ? 'on' : ''}"></span>`;
 
 // ---------------- Derived ----------------
@@ -121,7 +126,7 @@ function sidebar() {
 
 function topbar(crumbs, right = '') {
   return `<div class="topbar">
-    <button class="icon-btn" data-act="toggle-sidebar" title="Toggle sidebar (⌘B)">${icon('sidebar')}</button>
+    <button class="icon-btn" data-act="toggle-sidebar" title="Toggle sidebar (${isMac() ? '⌘B' : 'Ctrl+B'})">${icon('sidebar')}</button>
     <div class="crumbs">${crumbs}</div>
     ${right ? `<div style="margin-left:auto;display:flex;gap:8px">${right}</div>` : ''}
   </div>`;
@@ -129,15 +134,23 @@ function topbar(crumbs, right = '') {
 
 function permissionsCard() {
   const p = S.permissions;
+  const mac = isMac();
   const row = (ok, ic, t, d, which) => `<div class="row">
       <div class="tile">${icon(ic)}</div>
       <div class="grow"><div class="t">${t}</div><div class="d">${d}</div></div>
-      ${ok ? `<span class="ok">${icon('check', 14)} Allowed</span>` : ui.waiting[which] ? `<span class="perm-spin"><span class="spinner"></span>Waiting…</span>` : `<button class="btn sm" data-act="grant" data-which="${which}">Allow…</button>`}
+      ${ok ? `<span class="ok">${icon('check', 14)} Allowed</span>` : ui.waiting[which] ? `<span class="perm-spin"><span class="spinner"></span>Waiting…</span>` : `<button class="btn sm" data-act="grant" data-which="${which}">${mac ? 'Allow…' : 'Check again'}</button>`}
     </div>`;
+  // On Linux the useful facts are which display server we are on and how input is delivered.
+  const how = !mac && p.backend
+    ? `<div class="row"><div class="tile">${icon('pointer')}</div><div class="grow"><div class="t">Input</div><div class="d">${p.backend === 'uinput' ? 'Kernel virtual device (/dev/uinput)' : p.backend === 'x11' ? `X11 test input${p.session === 'wayland' ? ' — native Wayland apps need /dev/uinput' : ''}` : 'Unavailable'}</div></div>${p.input ? `<span class="ok">${icon('check', 14)} Ready</span>` : ''}</div>`
+    : '';
+  const hint = !mac && p.hint ? `<div class="row"><div class="tile">${icon('alert')}</div><div class="grow"><div class="d">${esc(p.hint)}</div></div></div>` : '';
   return `<div class="card">
-    <div class="card-h">macOS permissions <span class="aside">${p.accessibility && p.screenRecording ? 'All set' : 'Needed for desktop control'}</span></div>
-    ${row(p.accessibility, 'pointer', 'Accessibility', 'Move the pointer and type', 'accessibility')}
-    ${row(p.screenRecording, 'camera', 'Screen Recording', 'Take screenshots for agents', 'screen')}
+    <div class="card-h">${mac ? 'macOS permissions' : 'Desktop access'} <span class="aside">${p.accessibility && p.screenRecording ? 'All set' : 'Needed for desktop control'}</span></div>
+    ${row(p.accessibility, 'pointer', mac ? 'Accessibility' : 'App access', mac ? 'Move the pointer and type' : 'Read and drive app windows', 'accessibility')}
+    ${row(p.screenRecording, 'camera', mac ? 'Screen Recording' : 'Screen capture', mac ? 'Take screenshots for agents' : 'Take screenshots for agents', 'screen')}
+    ${how}
+    ${hint}
   </div>`;
 }
 
@@ -223,14 +236,14 @@ function computerView() {
   const until = self && S.enabledUntil ? `Turns off ${new Date(S.enabledUntil).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}` : '';
   const conn = self
     ? S.link.status === 'online'
-      ? `<span class="chip"><span class="dot on" style="box-shadow:none"></span>Connected · ${S.server.mode === 'cloud' ? 'openuse.sh' : S.server.mode === 'builtin' ? 'this Mac only' : 'your server'}</span>`
+      ? `<span class="chip"><span class="dot on" style="box-shadow:none"></span>Connected · ${S.server.mode === 'cloud' ? 'openuse.sh' : S.server.mode === 'builtin' ? `this ${hostWord()} only` : 'your server'}</span>`
       : `<span class="chip"><span class="dot off"></span>${esc(S.link.error || 'Connecting…')}</span>`
     : `<span class="chip"><span class="dot ${c.online ? 'on' : 'off'}" style="box-shadow:none"></span>${c.online ? 'Online' : `Offline · seen ${ago(c.last_seen)}`}</span>`;
 
   return `${topbar(`<span>Computers</span>${icon('chevronRight', 12)}<b>${esc(c.name)}</b>`)}
   <div class="page" data-key="computer-${esc(c.id)}">
     ${self ? permBanner() : ''}
-    ${self && !S.enabled && S.waitingAgent ? `<div class="banner" style="margin-bottom:16px"><span class="ic">${aico(agentFor(S.waitingAgent.name), 20) || icon('bolt')}</span><div class="grow"><b>${esc(S.waitingAgent.name)} is waiting to use this Mac.</b> Use is off, so it can’t do anything yet.</div><button class="btn primary sm" data-act="master">Turn on</button></div>` : ''}
+    ${self && !S.enabled && S.waitingAgent ? `<div class="banner" style="margin-bottom:16px"><span class="ic">${aico(agentFor(S.waitingAgent.name), 20) || icon('bolt')}</span><div class="grow"><b>${esc(S.waitingAgent.name)} is waiting to use this ${hostWord()}.</b> Use is off, so it can’t do anything yet.</div><button class="btn primary sm" data-act="master">Turn on</button></div>` : ''}
     <div class="hero ${c.use_on ? 'is-live' : ''}">
       <div class="beam"></div><div class="floor"></div>
       <div class="hero-meta">
@@ -239,7 +252,7 @@ function computerView() {
             ? `<input id="name-input" value="${esc(c.name)}" maxlength="40" />`
             : `<span>${esc(c.name)}</span>${self ? `<button class="icon-btn edit" data-act="edit-name" title="Rename">${icon('edit', 14)}</button>` : ''}`
         }</div>
-        <div class="hero-sub"><span>${esc(c.model || 'Mac')}${c.self ? ' · This Mac' : ''}</span>${conn}</div>
+        <div class="hero-sub"><span>${esc(c.model || (isMac() ? 'Mac' : 'Computer'))}${c.self ? (isMac() ? ' · This Mac' : ' · This computer') : ''}</span>${conn}</div>
       </div>
       <div class="hero-right">${self ? `${S.tokens.length ? heroAgents() : ''}${quickConnect()}` : heroAgents()}</div>
       <div class="hero-center">
@@ -249,7 +262,7 @@ function computerView() {
             : `<button class="switch ${c.use_on ? 'on' : ''}" ${c.use_on ? `data-act="remote-off" data-id="${esc(c.id)}"` : 'disabled'} aria-label="Use"><span class="knob"></span></button>`
         }
         <div class="state-big">${c.use_on ? 'On' : 'Off'}</div>
-        <div class="state-sub">${c.use_on ? (self ? 'Any agent with a key can use this Mac.' : 'Agents can use that computer. Click to turn it off.') : self ? 'Flip it on and every agent you’ve connected can use this Mac.' : 'Turn it on from that computer.'}</div>
+        <div class="state-sub">${c.use_on ? (self ? `Any agent with a key can use this ${hostWord()}.` : 'Agents can use that computer. Click to turn it off.') : self ? `Flip it on and every agent you’ve connected can use this ${hostWord()}.` : 'Turn it on from that computer.'}</div>
       </div>
       <div class="hero-foot">${
         self
@@ -270,7 +283,7 @@ function computerView() {
     <h2>Control</h2>
     <div class="grid2">
       ${capabilitiesCard(c)}
-      ${self ? permissionsCard() : `<div class="card"><div class="card-h">About</div><div class="row"><div class="tile">${icon('computer')}</div><div class="grow"><div class="t">${esc(c.os || 'macOS')}</div><div class="d">${(c.displays || []).map((d) => `${d.width}×${d.height}`).join(', ') || 'Display info appears when online'}</div></div></div><div class="row"><div class="tile">${icon('trash')}</div><div class="grow"><div class="t">Forget this computer</div><div class="d">It re-registers when its app connects again</div></div><button class="btn sm" data-act="forget" data-id="${esc(c.id)}" ${c.online ? 'disabled title="Computer is online"' : ''}>Forget</button></div></div>`}
+      ${self ? permissionsCard() : `<div class="card"><div class="card-h">About</div><div class="row"><div class="tile">${icon('computer')}</div><div class="grow"><div class="t">${esc(c.os || (isMac() ? 'macOS' : 'Linux'))}</div><div class="d">${(c.displays || []).map((d) => `${d.width}×${d.height}`).join(', ') || 'Display info appears when online'}</div></div></div><div class="row"><div class="tile">${icon('trash')}</div><div class="grow"><div class="t">Forget this computer</div><div class="d">It re-registers when its app connects again</div></div><button class="btn sm" data-act="forget" data-id="${esc(c.id)}" ${c.online ? 'disabled title="Computer is online"' : ''}>Forget</button></div></div>`}
     </div>
   </div>`;
 }
@@ -291,7 +304,7 @@ function snippet(key) {
   if (ui.tab === 'claude') {
     raw = `claude mcp add --transport http open-use ${url} \\\n  --header "Authorization: Bearer ${k}"`;
     body = `<span class="k">claude</span> mcp add --transport http open-use <span class="s">${hl(url)}</span> \\\n  --header <span class="s">"Authorization: Bearer ${hl(k)}"</span>`;
-    foot = 'Run in a terminal, then ask Claude to “take a screenshot of my Mac”.';
+    foot = `Run in a terminal, then ask Claude to “take a screenshot of my ${isMac() ? 'Mac' : 'screen'}”.`;
   } else if (ui.tab === 'cursor') {
     raw = JSON.stringify({ mcpServers: { 'open-use': { url, headers: { Authorization: `Bearer ${k}` } } } }, null, 2);
     body = hl(raw).replace(/(&quot;[^&]*?&quot;)(:)/g, '<span class="k">$1</span>$2');
@@ -387,8 +400,8 @@ function settingsView() {
     <h2>Server</h2>
     <div class="card">
       <div class="row">
-        <div class="grow"><div class="t">Where agents connect</div><div class="d">${d.mode === 'cloud' ? 'Open Use Cloud — reachable from anywhere.' : d.mode === 'builtin' ? 'This Mac is the server. Local agents only.' : 'A relay you host yourself.'}</div></div>
-        ${d.mode === 'cloud' && !ui.advancedServer ? `<button class="btn sm ghost" data-act="advanced-server">Advanced</button>` : `<div class="seg"><button class="${d.mode === 'cloud' ? 'active' : ''}" data-act="mode" data-mode="cloud">${icon('cloud', 13)} Cloud</button><button class="${d.mode === 'builtin' ? 'active' : ''}" data-act="mode" data-mode="builtin">${icon('computer', 13)} This Mac</button><button class="${d.mode === 'remote' ? 'active' : ''}" data-act="mode" data-mode="remote">${icon('server', 13)} Self-hosted</button></div>`}
+        <div class="grow"><div class="t">Where agents connect</div><div class="d">${d.mode === 'cloud' ? 'Open Use Cloud — reachable from anywhere.' : d.mode === 'builtin' ? `This ${hostWord()} is the server. Local agents only.` : 'A relay you host yourself.'}</div></div>
+        ${d.mode === 'cloud' && !ui.advancedServer ? `<button class="btn sm ghost" data-act="advanced-server">Advanced</button>` : `<div class="seg"><button class="${d.mode === 'cloud' ? 'active' : ''}" data-act="mode" data-mode="cloud">${icon('cloud', 13)} Cloud</button><button class="${d.mode === 'builtin' ? 'active' : ''}" data-act="mode" data-mode="builtin">${icon('computer', 13)} This ${hostWord()}</button><button class="${d.mode === 'remote' ? 'active' : ''}" data-act="mode" data-mode="remote">${icon('server', 13)} Self-hosted</button></div>`}
       </div>
       ${
         d.mode === 'remote'
@@ -399,7 +412,7 @@ function settingsView() {
           ? `<div class="row"><div class="tile">${icon('shield')}</div><div class="grow"><div class="t">Private account</div><div class="d">Created automatically for your computers. Your owner key never leaves your devices.</div></div><span class="ok">${S.link.status === 'online' ? icon('check', 14) + ' Connected' : esc(S.link.error || 'Connecting…')}</span></div>
              <div class="row"><div class="tile">${icon('link')}</div><div class="grow"><div class="t">Join another account</div><div class="d">Paste the owner key from your other computer to share one list of computers and agents.</div></div><button class="btn sm" data-act="join-toggle">${ui.joining ? 'Cancel' : 'Join…'}</button></div>
              ${ui.joining ? `<div class="join"><input class="input mono" id="join-key" type="password" placeholder="ouk_…" /><button class="btn primary" data-act="join">Join</button></div>` : ''}`
-          : `<div class="row"><div class="tile">${icon('link')}</div><div class="grow"><div class="t">Let agents on other devices connect</div><div class="d">Listen on your network and Tailscale, not just this Mac</div></div><button class="tog ${s.shareOnNetwork ? 'on' : ''}" data-act="share"></button></div>`
+          : `<div class="row"><div class="tile">${icon('link')}</div><div class="grow"><div class="t">Let agents on other devices connect</div><div class="d">Listen on your network and Tailscale, not just this ${hostWord()}</div></div><button class="tog ${s.shareOnNetwork ? 'on' : ''}" data-act="share"></button></div>`
       }
     </div>
 
@@ -463,18 +476,25 @@ function newKeyModal() {
 
 // ---------------- Onboarding ----------------
 // [which, state key, icon, title, why, required]
-const PERMS = [
+// macOS grants access through TCC panes. Linux grants it through the AT-SPI bus, the
+// display server and /dev/uinput, so it has two required rows and no opt-ins.
+const MAC_PERMS = [
   ['accessibility', 'accessibility', 'pointer', 'Accessibility', 'So agents can click and type.', true],
   ['screen', 'screenRecording', 'camera', 'Screen Recording', 'So agents can see the screen.', true],
   ['automation', 'automation', 'app', 'Control apps', 'So agents can drive apps like Finder, Safari and Mail.', false],
   ['appManagement', 'appManagement', 'download', 'App Management', 'So agents can install and update apps for you.', false],
 ];
+const LINUX_PERMS = [
+  ['accessibility', 'accessibility', 'pointer', 'App access', 'So agents can read and drive app windows through AT-SPI.', true],
+  ['screen', 'screenRecording', 'camera', 'Screen capture', 'So agents can see the screen. On Wayland the desktop asks you once.', true],
+];
+const PERMS = () => (isMac() ? MAC_PERMS : LINUX_PERMS);
 const permsOk = () => S.permissions.accessibility && S.permissions.screenRecording;
 
 function permStep() {
-  const done = PERMS.filter((p) => S.permissions[p[1]]).length;
+  const done = PERMS().filter((p) => S.permissions[p[1]]).length;
   const reqDone = permsOk();
-  const rows = PERMS.map(([which, key, ic, t, d, required], i) => {
+  const rows = PERMS().map(([which, key, ic, t, d, required], i) => {
     const ok = S.permissions[key];
     const wait = !ok && ui.waiting[which];
     const waitText = which === 'automation' ? 'Click OK on the macOS prompt, or turn on System Events under Open Use.' : which === 'appManagement' ? 'Drag Open Use into the list (or flip its switch), then tell us here.' : 'Drag the <b>Open Use icon</b> from the glowing tile next to System Settings into the list, then make sure its switch is on. This updates by itself.';
@@ -485,16 +505,19 @@ function permStep() {
         <div class="d">${ok ? 'Allowed' : wait ? waitText : d}</div>
         ${wait && which === 'screen' ? `<div class="perm-help">Turned it on and still waiting? <button class="link" data-act="restart">Reopen Open Use</button></div>` : ''}
       </div>
-      ${ok ? `<span class="perm-done">${icon('check', 14)} Done</span>` : wait && which === 'appManagement' ? `<button class="btn sm ghost" data-act="grant" data-which="${which}">Open again</button><button class="btn sm primary" data-act="appmgmt-done">I turned it on</button>` : wait ? `<span class="perm-spin"><span class="spinner"></span>Waiting…</span><button class="btn sm ghost" data-act="grant" data-which="${which}">Open again</button>` : `<button class="btn ${required ? 'primary' : ''}" data-act="grant" data-which="${which}">Allow</button>`}
+      ${ok ? `<span class="perm-done">${icon('check', 14)} Done</span>` : wait && which === 'appManagement' ? `<button class="btn sm ghost" data-act="grant" data-which="${which}">Open again</button><button class="btn sm primary" data-act="appmgmt-done">I turned it on</button>` : wait ? `<span class="perm-spin"><span class="spinner"></span>Waiting…</span><button class="btn sm ghost" data-act="grant" data-which="${which}">Open again</button>` : `<button class="btn ${required ? 'primary' : ''}" data-act="grant" data-which="${which}">${mac ? 'Allow' : 'Check'}</button>`}
     </div>`;
   }).join('');
+  const mac = isMac();
   return `<div class="ob-step" data-key="ob-1">
-    <h1>Let Open Use control this Mac</h1>
-    <p class="lede">Click Allow on each. System Settings opens with a glowing Open Use tile beside it: <b>drag the icon from that tile into the list</b>, then turn its switch on.</p>
+    <h1>Let Open Use control ${mac ? 'this Mac' : 'this computer'}</h1>
+    <p class="lede">${mac
+      ? 'Click Allow on each. System Settings opens with a glowing Open Use tile beside it: <b>drag the icon from that tile into the list</b>, then turn its switch on.'
+      : 'Agents reach apps through AT-SPI and the screen through your display server. Both are usually ready; if one is not, this page says exactly what to install or enable.'}</p>
     <div class="perms">${rows}</div>
-    <div class="ob-hint">${done === PERMS.length ? `<span class="ok">${icon('check', 14)} All set</span>` : `<span class="mock-row">${mark(18)}<span>Open Use</span><span class="mini-sw on"></span></span><span>This is what you’re looking for in System Settings.</span>`}</div>
+    <div class="ob-hint">${done === PERMS().length ? `<span class="ok">${icon('check', 14)} All set</span>` : mac ? `<span class="mock-row">${mark(18)}<span>Open Use</span><span class="mini-sw on"></span></span><span>This is what you’re looking for in System Settings.</span>` : `<span>${esc((S.permissions && S.permissions.hint) || 'Everything needed is already in place.')}</span>`}</div>
     <div class="ob-foot">
-      <span class="muted mono" style="font-size:12px">${done} of ${PERMS.length} allowed</span>
+      <span class="muted mono" style="font-size:12px">${done} of ${PERMS().length} allowed</span>
       ${reqDone ? `<button class="btn primary lg" data-act="ob-next">Continue ${icon('chevronRight', 14)}</button>` : `<button class="btn ghost" data-act="ob-next">Skip for now</button>`}
     </div>
   </div>`;
@@ -507,7 +530,7 @@ function onboarding() {
   if (step === 0) {
     body = `<div class="ob-step center" data-key="ob-0">
       <div class="ob-mark">${mark(84)}</div>
-      <h1 class="big">Any agent can now<br/><em>use</em> your Mac.</h1>
+      <h1 class="big">Any agent can now<br/><em>use</em> your ${isMac() ? 'Mac' : 'computer'}.</h1>
       <p class="lede">Claude, Codex, Cursor, Devin or anything else. From the cloud, your terminal or your phone.</p>
       <div class="ob-icons">${AGENTS.slice(0, 12).map((a, i) => `<span style="animation-delay:${200 + i * 40}ms">${aico(a, 38)}</span>`).join('')}</div>
       <button class="btn primary lg" data-act="ob-next">Get started ${icon('chevronRight', 14)}</button>
@@ -568,8 +591,8 @@ function inviteCard() {
 
 function permBanner() {
   if (permsOk()) return '';
-  const missing = PERMS.filter((p) => !S.permissions[p[1]]).map((p) => p[3]).join(' and ');
-  return `<div class="banner warn" data-key="perm-banner"><span class="ic">${icon('alert')}</span><div class="grow"><b>Agents can’t use this Mac yet.</b> Allow ${missing} first.</div><button class="btn sm primary" data-act="ob-perms">Allow…</button></div>`;
+  const missing = PERMS().filter((p) => !S.permissions[p[1]]).map((p) => p[3]).join(' and ');
+  return `<div class="banner warn" data-key="perm-banner"><span class="ic">${icon('alert')}</span><div class="grow"><b>Agents can’t use this ${hostWord()} yet.</b> Allow ${missing} first.</div><button class="btn sm primary" data-act="ob-perms">Allow…</button></div>`;
 }
 
 // ---------------- Render ----------------
@@ -688,7 +711,14 @@ root.addEventListener('click', async (e) => {
         ui.waiting[el.dataset.which] = true;
         render.force = true;
         render();
-        await window.ou.permissions(el.dataset.which);
+        const res = await window.ou.permissions(el.dataset.which);
+        if (!isMac()) {
+          // Nothing opens on Linux: re-probe, then say what is still missing.
+          delete ui.waiting[el.dataset.which];
+          if (res && res.hint) toast(res.hint, 'alert');
+          render.force = true;
+          render();
+        }
         return;
       }
       case 'restart': return window.ou.restart();
@@ -778,8 +808,8 @@ root.addEventListener('click', async (e) => {
       case 'mode': {
         const mode = el.dataset.mode;
         ui.serverDraft = { ...(ui.serverDraft || { url: S.server.url || '' }), mode };
-        if (S.server.mode === 'cloud' && mode !== 'cloud' && !confirm(mode === 'builtin' ? 'Switch to This Mac only? Agents in the cloud, on your phone or on other computers will lose access, and Connect agent prompts stop working. Agents on this Mac keep working.' : 'Switch to a self-hosted server? Agents connected through Open Use Cloud will lose access.')) return;
-        if (mode !== 'remote' && S.server.mode !== mode) { await window.ou.setServer({ mode }); ui.serverDraft = null; toast(mode === 'cloud' ? 'Using Open Use Cloud' : 'Using this Mac only', mode === 'cloud' ? 'cloud' : 'computer'); }
+        if (S.server.mode === 'cloud' && mode !== 'cloud' && !confirm(mode === 'builtin' ? `Switch to this ${hostWord()} only? Agents in the cloud, on your phone or on other computers will lose access, and Connect agent prompts stop working. Agents on this ${hostWord()} keep working.` : 'Switch to a self-hosted server? Agents connected through Open Use Cloud will lose access.')) return;
+        if (mode !== 'remote' && S.server.mode !== mode) { await window.ou.setServer({ mode }); ui.serverDraft = null; toast(mode === 'cloud' ? 'Using Open Use Cloud' : `Using this ${hostWord()} only`, mode === 'cloud' ? 'cloud' : 'computer'); }
         render.force = true;
         return render();
       }

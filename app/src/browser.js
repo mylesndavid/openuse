@@ -69,8 +69,13 @@ class Browser {
       try {
         ctx = await chromium.launchPersistentContext(this.profileDir, { ...opts, channel: 'chrome' });
       } catch (err) {
-        const fallback = ['/Applications/Chromium.app/Contents/MacOS/Chromium', '/Applications/Brave Browser.app/Contents/MacOS/Brave Browser', '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge'].find((p) => fs.existsSync(p));
-        if (!fallback) throw new Error('Open Use needs Google Chrome (or Chromium, Brave, Edge) installed for browser control.');
+        const candidates = process.platform === 'darwin'
+          ? ['/Applications/Chromium.app/Contents/MacOS/Chromium', '/Applications/Brave Browser.app/Contents/MacOS/Brave Browser', '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge']
+          : ['/usr/bin/chromium', '/usr/bin/chromium-browser', '/snap/bin/chromium', '/usr/bin/brave-browser', '/usr/bin/microsoft-edge', '/usr/bin/google-chrome-stable', '/usr/bin/google-chrome'];
+        const fallback = candidates.find((p) => fs.existsSync(p));
+        if (!fallback) throw new Error(process.platform === 'darwin'
+          ? 'Open Use needs Google Chrome (or Chromium, Brave, Edge) installed for browser control.'
+          : 'Open Use needs Chrome, Chromium, Brave or Edge for browser control (sudo apt install chromium-browser, or install Google Chrome).');
         ctx = await chromium.launchPersistentContext(this.profileDir, { ...opts, executablePath: fallback });
       }
       ctx.on('close', () => {

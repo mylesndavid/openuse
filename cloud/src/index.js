@@ -183,7 +183,7 @@ curl -fsSL ${origin}/setup.sh | sh -s -- ${code} "YOUR NAME"
 
 ## 3. Check it works
 
-Call \`list_computers\`, then \`screenshot\`. If a call says Use is off, your user gets a prompt on their Mac to turn it on: tell them, wait about 30 seconds, and try again.
+Call \`list_computers\`, then \`screenshot\`. If a call says Use is off, your user gets a prompt on their computer to turn it on: tell them, wait about 30 seconds, and try again.
 `;
 }
 
@@ -273,13 +273,13 @@ export class Account extends DurableObject {
     if (!on.length) {
       if (!visible.length) throw new UserError('No computers are registered with Open Use yet.');
       const pinged = this.askToTurnOn(visible.filter((c) => c.online).map((c) => c.id), token);
-      if (pinged) throw new UserError(`Use is off on ${visible.filter((c) => c.online).map((c) => c.name).join(', ')}. Your user just got a prompt on their Mac to turn it on. Tell them you're waiting, then try again in about 30 seconds.`);
+      if (pinged) throw new UserError(`Use is off on ${visible.filter((c) => c.online).map((c) => c.name).join(', ')}. Your user just got a prompt on their computer to turn it on. Tell them you're waiting, then try again in about 30 seconds.`);
       throw new UserError(`Use is off on every computer (${visible.map((c) => `${c.name}: ${c.online ? 'online, Use off' : 'offline'}`).join('; ')}). Ask the owner to turn Use on in the Open Use app.`);
     }
     throw new UserError(`Several computers have Use on: ${on.map((c) => c.name).join(', ')}. Pass "computer".`);
   }
 
-  // Tell the Mac an agent is blocked because Use is off, so the owner gets a "Turn on" prompt.
+  // Tell the computer an agent is blocked because Use is off, so the owner gets a "Turn on" prompt.
   askToTurnOn(ids, token) {
     let n = 0;
     for (const s of this.sockets()) if (ids.includes(s.a.info.id)) { try { s.ws.send(JSON.stringify({ type: 'wants-use', agent: token.name })); n++; } catch {} }
@@ -291,7 +291,7 @@ export class Account extends DurableObject {
     if (!s) throw new UserError(`${computer.name} is offline.`);
     if (!s.a.enabled) {
       this.askToTurnOn([computer.id], token);
-      throw new UserError(`Use is off on ${computer.name}. Your user just got a prompt on their Mac to turn it on. Tell them you're waiting, then try again in about 30 seconds.`);
+      throw new UserError(`Use is off on ${computer.name}. Your user just got a prompt on their computer to turn it on. Tell them you're waiting, then try again in about 30 seconds.`);
     }
     const def = known || TOOLS.find((t) => t.name === tool) || { scope: 'desktop' };
     if (def.scope && !(s.a.info.capabilities || []).includes(def.scope)) throw new UserError(`${computer.name} does not offer ${def.scope} control.`);
