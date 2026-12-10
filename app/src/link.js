@@ -7,12 +7,14 @@ const WebSocket = require('ws');
 const { EventEmitter } = require('events');
 
 class Link extends EventEmitter {
-  constructor({ getDevice, isEnabled, execute, getTools }) {
+  constructor({ getDevice, isEnabled, execute, getTools, e2e = null, requireE2E = () => false }) {
     super();
     this.getDevice = getDevice;
     this.isEnabled = isEnabled;
     this.execute = execute;
     this.getTools = getTools || (async () => []);
+    this.e2e = e2e; // E2EDevice: opens end-to-end encrypted calls
+    this.requireE2E = requireE2E;
     this.ws = null;
     this.status = 'idle'; // idle | connecting | online | offline | unauthorized
     this.error = null;
@@ -49,7 +51,8 @@ class Link extends EventEmitter {
       this.backoff = 1000;
       clearInterval(this.pinger);
       this.pinger = setInterval(() => { if (ws.readyState === WebSocket.OPEN) ws.send('{"type":"ping"}'); }, 25_000);
-      ws.send(JSON.stringify({ type: 'hello', device: this.getDevice(), enabled: this.isEnabled() }));
+      // The public key goes beside the device info, not in it: relays keep device info small.
+      ws.send(JSON.stringify({ type: 'hello', device: this.getDevice(), enabled: this.isEnabled(), e2e: this.e2e ? { v: 1, key: this.e2e.publicKey() } : undefined }));
     });
     ws.on('message', async (raw) => {
       let msg;
@@ -64,13 +67,28 @@ class Link extends EventEmitter {
       if (msg.type === 'set-enabled') return this.emit('remote-disable', msg);
       if (msg.type === 'wants-use') return this.emit('wants-use', msg);
       if (msg.type === 'call') {
-        let reply;
+        let reply, seal = null;
         try {
+          if (msg.e2e) {
+            if (!this.e2e) throw new Error('This computer can’t open encrypted calls.');
+            // The relay only saw a sealed envelope; the real arguments live inside it.
+            let o;
+            try { o = await this.e2e.open(msg); } catch (err) { if (err.seal) seal = err.seal; throw err; }
+            seal = o.seal;
+            msg = { ...msg, tool: o.tool, args: o.args, e2e: true, e2eScopes: o.scopes };
+          } else if (this.requireE2E()) {
+            throw new Error('This computer only accepts end-to-end encrypted agents. Connect with openuse-mcp (ask the owner for a new invite).');
+          }
           if (!this.isEnabled()) throw new Error('Use is off on this computer.');
           const out = await this.execute(msg);
           reply = Array.isArray(out) ? { type: 'result', id: msg.id, ok: true, content: out } : { type: 'result', id: msg.id, ok: true, content: out?.content || [], isError: !!out?.isError };
         } catch (err) {
           reply = { type: 'result', id: msg.id, ok: false, error: err.message };
+        }
+        if (seal) {
+          // Results (screenshots, page text, errors) go back sealed too.
+          const { type: _t, id: _i, ...payload } = reply;
+          try { reply = { type: 'result', id: msg.id, ok: true, e2e: await seal(payload) }; } catch (err) { reply = { type: 'result', id: msg.id, ok: false, error: 'Couldn’t encrypt the result.' }; }
         }
         if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(reply));
       }

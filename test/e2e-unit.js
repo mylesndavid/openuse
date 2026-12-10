@@ -1,0 +1,31 @@
+// Unit checks for app/src/e2e.js: round trip, tampering, replay, wrong keys.
+const E = require('../app/src/e2e');
+let bad = 0;
+(async () => {
+  const id = await E.generateIdentity(), other = await E.generateIdentity(); const P = E.newPairingSecret();
+  const pairings = { [E.pairingId(P)]: { secret: P } }; const seen = new Map(); const find = (p) => pairings[p];
+  const { envelope, open } = await E.sealRequest({ computerPublic: id.public, pairingSecret: P, tool: 'type_text', args: { text: 'secret pw' } });
+  const r = await E.openRequest({ identity: id, envelope, findPairing: find, seen });
+  if (r.tool !== 'type_text' || r.args.text !== 'secret pw') { bad++; console.log('FAIL round trip'); } else console.log('ok   round trip');
+  const res = await open(await r.sealResponse({ content: [{ type: 'text', text: 'ok' }] }));
+  if (res.content[0].text !== 'ok') { bad++; console.log('FAIL response'); } else console.log('ok   response');
+  const refused = async (n, f) => { try { await f(); bad++; console.log('FAIL accepted:', n); } catch (e) { console.log('ok   refused', n, '-', e.message); } };
+  await refused('replay', () => E.openRequest({ identity: id, envelope, findPairing: find, seen }));
+  const s2 = await E.sealRequest({ computerPublic: id.public, pairingSecret: P, tool: 'click', args: { x: 1 } });
+  await refused('tampered ciphertext', () => { const e = { ...s2.envelope }; const b = Buffer.from(e.c, 'base64url'); b[3] ^= 1; e.c = b.toString('base64url'); return E.openRequest({ identity: id, envelope: e, findPairing: find, seen }); });
+  await refused('changed nonce', () => E.openRequest({ identity: id, envelope: { ...s2.envelope, n: Buffer.alloc(12).toString('base64url') }, findPairing: find, seen }));
+  const s3 = await E.sealRequest({ computerPublic: other.public, pairingSecret: P, tool: 'click', args: {} });
+  await refused('sealed to a swapped (relay) key', () => E.openRequest({ identity: id, envelope: s3.envelope, findPairing: find, seen }));
+  const s4 = await E.sealRequest({ computerPublic: id.public, pairingSecret: E.newPairingSecret(), tool: 'click', args: {} });
+  await refused('unknown pairing secret', () => E.openRequest({ identity: id, envelope: s4.envelope, findPairing: find, seen }));
+  const s6 = await E.sealRequest({ computerPublic: id.public, pairingSecret: E.newPairingSecret(), tool: 'click', args: {} });
+  await refused('forged pid with wrong secret', () => E.openRequest({ identity: id, envelope: { ...s6.envelope, pid: E.pairingId(P) }, findPairing: find, seen }));
+  const s5 = await E.sealRequest({ computerPublic: id.public, pairingSecret: P, tool: 'click', args: {} });
+  const r5 = await E.openRequest({ identity: id, envelope: s5.envelope, findPairing: find, seen });
+  await refused('response swapped onto another call', async () => s2.open(await r5.sealResponse({ content: [] })));
+  const fp = E.fingerprint(id.public);
+  const parsed = E.parseInviteFragment('https://openuse.sh/claim/oui_x#' + E.inviteFragment(P, fp));
+  if (!parsed || parsed.secret !== P || parsed.fp !== fp) { bad++; console.log('FAIL fragment'); } else console.log('ok   invite fragment');
+  console.log(`envelope ${JSON.stringify(envelope).length} bytes`);
+  process.exit(bad ? 1 : 0);
+})();

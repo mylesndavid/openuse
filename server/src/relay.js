@@ -52,6 +52,7 @@ function createRelay({ dataDir, ownerKey: presetOwnerKey, log = console } = {}) 
           use_on: !!(live && live.enabled),
           capabilities: (live && live.info.capabilities) || d.capabilities || [],
           displays: live && live.info.displays,
+          e2e: (live && live.info.e2e) || null, // public key for end-to-end encryption
           last_seen: live ? Date.now() : d.lastSeenAt,
         };
       });
@@ -84,7 +85,7 @@ function createRelay({ dataDir, ownerKey: presetOwnerKey, log = console } = {}) 
     return [...out.values()];
   }
 
-  function callDevice(computer, tool, args, token, known) {
+  function callDevice(computer, tool, args, token, known, sealed = null) {
     const dev = devices.get(computer.id);
     if (!dev) throw new UserError(`${computer.name} is offline.`);
     if (!dev.enabled) throw new UserError(`Use is off on ${computer.name}. Ask the owner to turn it on in the Open Use app.`);
@@ -94,7 +95,7 @@ function createRelay({ dataDir, ownerKey: presetOwnerKey, log = console } = {}) 
 
     const id = randomString(12);
     const started = Date.now();
-    const entry = { id, at: started, tool, args: redact(args), agent: token.name, tokenId: token.id, computer: computer.name, computerId: computer.id, status: 'running' };
+    const entry = { id, at: started, tool, args: sealed ? { encrypted: true } : redact(args), agent: token.name, tokenId: token.id, computer: computer.name, computerId: computer.id, status: 'running', ...(sealed ? { e2e: true } : {}) };
     pushActivity(entry);
 
     return new Promise((resolve, reject) => {
@@ -114,7 +115,10 @@ function createRelay({ dataDir, ownerKey: presetOwnerKey, log = console } = {}) 
       dev.pending.set(id, {
         resolve: (msg) => {
           clearTimeout(timer);
-          if (msg.ok) {
+          if (msg.ok && msg.e2e) {
+            finish('ok');
+            resolve({ e2e: msg.e2e });
+          } else if (msg.ok) {
             finish(msg.isError ? 'error' : 'ok');
             resolve(msg.isError ? { content: msg.content, isError: true } : msg.content);
           } else {
@@ -128,7 +132,7 @@ function createRelay({ dataDir, ownerKey: presetOwnerKey, log = console } = {}) 
           reject(err);
         },
       });
-      dev.ws.send(JSON.stringify({ type: 'call', id, tool, args, agent: { name: token.name, tokenId: token.id } }));
+      dev.ws.send(JSON.stringify(sealed ? { type: 'call', id, tool, args: {}, e2e: sealed, agent: { name: token.name, tokenId: token.id } } : { type: 'call', id, tool, args, agent: { name: token.name, tokenId: token.id } }));
     });
   }
 
@@ -158,9 +162,12 @@ function createRelay({ dataDir, ownerKey: presetOwnerKey, log = console } = {}) 
         const def = lookup(name);
         if (!def) return fail(-32602, `Unknown tool: ${name}`);
         if (def.scope && !token.scopes.includes(def.scope)) return reply(toolError(`This agent key does not allow ${def.scope} control.`));
-        const invalid = validateArgs(def, args);
+        // End-to-end encrypted call: arguments are sealed for the computer, which checks them itself.
+        const sealed = params._e2e && typeof params._e2e === 'object' ? params._e2e : null;
+        if (sealed && name === 'list_computers') return reply(toolError('list_computers is not encrypted.'));
+        const invalid = sealed ? null : validateArgs(def, args);
         if (invalid) return reply(toolError(invalid));
-        if (name === 'batch') {
+        if (name === 'batch' && !sealed) {
           for (const [i, st] of (args.steps || []).entries()) {
             const sd = lookup(st && st.tool);
             if (!sd || sd.name === 'batch' || sd.name === 'list_computers') return reply(toolError(`Step ${i + 1}: unknown tool ${st && st.tool}. Nothing was done.`));
@@ -176,7 +183,8 @@ function createRelay({ dataDir, ownerKey: presetOwnerKey, log = console } = {}) 
           }
           const computer = resolveComputer(token, args.computer);
           const { computer: _c, ...rest } = args;
-          const out = await callDevice(computer, name, rest, token, def);
+          const out = await callDevice(computer, name, sealed ? {} : rest, token, def, sealed);
+          if (out && out.e2e) return reply({ content: [{ type: 'text', text: 'End-to-end encrypted result. Connect with openuse-mcp to read it.' }], _e2e: out.e2e });
           const content = out && out.content ? out.content : out;
           return reply({ content: Array.isArray(content) && content.length ? content : [{ type: 'text', text: 'Done.' }], ...(out && out.isError ? { isError: true } : {}) });
         } catch (err) {
@@ -290,6 +298,7 @@ function createRelay({ dataDir, ownerKey: presetOwnerKey, log = console } = {}) 
         const info = { id: String(msg.device.id), name: msg.device.name, model: msg.device.model, os: msg.device.os, capabilities: msg.device.capabilities || [], displays: msg.device.displays };
         const old = devices.get(info.id);
         if (old && old.ws !== ws) old.ws.close(4000, 'Replaced by a newer connection');
+        if (msg.e2e && typeof msg.e2e.key === 'string' && msg.e2e.key.length < 4000 && /^[A-Za-z0-9_-]+$/.test(msg.e2e.key)) info.e2e = msg.e2e.key;
         dev = { ws, info, enabled: !!msg.enabled, pending: new Map() };
         devices.set(info.id, dev);
         store.rememberDevice({ id: info.id, name: info.name, model: info.model, os: info.os, capabilities: info.capabilities });

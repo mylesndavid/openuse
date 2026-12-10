@@ -332,7 +332,7 @@ function agentsView() {
           ? tokens
               .map(
                 (t) => `<div class="key-row">
-          <div class="n">${aico(agentFor(t.name), 32)}<div><div>${esc(t.name)}${t.via === 'invite' ? ' <span class="opt">self-named</span>' : ''}</div><code>${esc(t.prefix)}••••••••</code></div></div>
+          <div class="n">${aico(agentFor(t.name), 32)}<div><div>${esc(t.name)}${t.via === 'invite' ? ' <span class="opt">self-named</span>' : ''}${S.e2e && S.e2e.tokens.includes(t.id) ? ` <span class="opt" title="End-to-end encrypted, post-quantum">${icon('shield', 11)} encrypted</span>` : ''}</div><code>${esc(t.prefix)}••••••••</code></div></div>
           <div style="display:flex;gap:5px">${t.scopes.map((s) => `<span class="scope">${icon(s === 'desktop' ? 'computer' : 'globe', 11)} ${s === 'desktop' ? 'Desktop' : 'Browser'}</span>`).join('')}</div>
           <div class="when">${t.lastUsedAt ? `Used ${ago(t.lastUsedAt)}` : 'Not used yet'}<div style="color:var(--faint)">${t.calls || 0} actions</div></div>
           <button class="btn sm ghost" data-act="revoke" data-id="${esc(t.id)}" data-name="${esc(t.name)}">Revoke</button>
@@ -428,6 +428,7 @@ function settingsView() {
       <div class="row"><div class="tile">${icon('power')}</div><div class="grow"><div class="t">Stop instantly</div><div class="d">Turns Use off from anywhere, even mid-action</div></div>${stopKeys(true)}</div>
       <div class="row"><div class="tile">${icon('shield')}</div><div class="grow"><div class="t">Off by default</div><div class="d">Use starts off after install. Agent keys are stored hashed; revoke any time.</div></div></div>
       <div class="row"><div class="tile">${icon('eye')}</div><div class="grow"><div class="t">The overlay stays out of screenshots</div><div class="d">Agents never see the glowing edge or caption</div></div></div>
+      ${S.e2e ? `<div class="row"><div class="tile">${icon('shield')}</div><div class="grow"><div class="t">Encrypted agents only</div><div class="d">${S.e2e.error ? esc(S.e2e.error) : `Only accept agents connected end-to-end (post-quantum), so not even the relay can see your screen or what agents type. Agents set up with a plain key stop working.${S.e2e.fingerprint ? ` <span class="mono" title="This computer's key fingerprint">Key ${esc(S.e2e.fingerprint.slice(0, 12))}</span>` : ''}`}</div></div><button class="tog ${S.e2e.only ? 'on' : ''}" data-act="e2e-only"></button></div>` : ''}
     </div>
   </div>`;
 }
@@ -531,6 +532,7 @@ function onboarding() {
 }
 
 function invitePrompt(inv) {
+  if (inv.prompt) return inv.prompt; // built by the app, with the end-to-end pairing
   const origin = inv.url.replace(/\/claim\/.*$/, '');
   return `Connect yourself to my computer with Open Use, so you can see my screen and use my apps and browser.
 
@@ -693,6 +695,16 @@ root.addEventListener('click', async (e) => {
       case 'install-update': return window.ou.installUpdate();
       case 'appmgmt-done': await window.ou.permissions('appManagement:done'); delete ui.waiting.appManagement; S.permissions.appManagement = true; toast('App Management allowed'); render.force = true; return render();
       case 'own-cursor': await window.ou.setOwnCursor(!S.ownCursor); return;
+      case 'e2e-only': {
+        const was = S.e2e.only;
+        if (!was) {
+          const plain = S.tokens.filter((t) => !S.e2e.tokens.includes(t.id)).map((t) => t.name);
+          if (plain.length && !confirm(`Only allow end-to-end encrypted agents?\n\nThese agents use a plain key and will stop working until you invite them again: ${plain.join(', ')}.`)) return;
+        }
+        await window.ou.setE2EOnly(!was);
+        toast(was ? 'Plain-key agents allowed again' : 'Only encrypted agents can connect', 'shield');
+        return;
+      }
       case 'connect-agent':
       case 'quick-invite': {
         if (S.server.mode !== 'cloud') { const a = agentById(el.dataset.id); return openNewKey(a ? a[1] : ''); }

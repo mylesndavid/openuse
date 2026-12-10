@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, ipcMain, screen, Tray, Menu, nativeImage, globalShortcut, shell, clipboard, Notification, systemPreferences, nativeTheme } = require('electron');
+const { app, BrowserWindow, ipcMain, screen, Tray, Menu, nativeImage, globalShortcut, shell, clipboard, Notification, systemPreferences, nativeTheme, safeStorage } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -12,6 +12,7 @@ const { Link } = require('./link');
 const { AgentDesktop } = require('./agentdesktop');
 
 app.setName('Open Use');
+if (process.env.OPEN_USE_DATA) app.setPath('userData', process.env.OPEN_USE_DATA); // dev: run beside the installed app
 if (!app.requestSingleInstanceLock()) app.quit();
 
 const DEV = !app.isPackaged;
@@ -40,6 +41,7 @@ const defaults = () => ({
   onboarded: false,
   handsOff: true,
   ownCursor: true,
+  e2eOnly: false, // refuse agents that don't use end-to-end encryption (openuse-mcp)
   appManagement: false, // macOS has no API to check this one; set when the user confirms
 });
 let config = defaults();
@@ -70,7 +72,18 @@ desktop.ownCursor = config.ownCursor !== false;
 const agentDesktop = new AgentDesktop({ binPath: AD_BIN });
 const browser = new Browser({ profileDir: path.join(app.getPath('userData'), 'browser-profile'), onPointer: (p) => showOverlayPointer(p) });
 
+// End-to-end encryption: keys live in the user data folder, sealed with the macOS keychain.
+const { E2EDevice } = require('./e2e-device');
+const e2eDevice = new E2EDevice({
+  file: path.join(app.getPath('userData'), 'e2e-keys.bin'),
+  protect: (s) => (safeStorage.isEncryptionAvailable() ? Buffer.concat([Buffer.from('OUK1'), safeStorage.encryptString(s)]) : Buffer.from(s)),
+  unprotect: (b) => (b.subarray(0, 4).toString() === 'OUK1' ? safeStorage.decryptString(b.subarray(4)) : b.toString()),
+});
+let e2eError = null;
+
 const link = new Link({
+  e2e: null, // set once the keys are loaded (needs the keychain, so after app ready)
+  requireE2E: () => !!config.e2eOnly,
   getDevice: () => ({
     id: config.deviceId,
     name: config.deviceName,
@@ -158,7 +171,13 @@ async function ensureCloudAccount() {
   }
 }
 
+async function loadE2E() {
+  if (link.e2e) return;
+  try { link.e2e = await e2eDevice.load(); e2eError = null; } catch (err) { e2eError = `End-to-end keys couldn't be opened (${err.message}).`; console.warn('[open-use]', e2eError); }
+}
+
 async function connect() {
+  await loadE2E();
   await startRelay();
   await ensureCloudAccount();
   const t = serverTarget();
@@ -563,6 +582,7 @@ async function snapshotState() {
       api('GET', '/api/activity').then((r) => r.activity),
     ]);
     lastGood = { devices, tokens, activity };
+    if (link.e2e) link.e2e.syncTokens(tokens.map((t) => t.id));
     fetchFails = 0;
   } catch (err) {
     // One blip shouldn't wipe the screen. Only report after a few misses in a row.
@@ -570,6 +590,9 @@ async function snapshotState() {
   }
   activity = activity.map((a) => ({ ...a }));
   for (const a of activity) if (thumbs.has(a.id)) a.thumb = thumbs.get(a.id);
+  // Encrypted calls reach the relay without arguments; show the ones this Mac decrypted.
+  const mine = new Map(localLog.map((l) => [l.id, l]));
+  for (const a of activity) if (a.e2e && mine.has(a.id)) a.args = mine.get(a.id).args;
   return {
     device: link.getDevice(),
     enabled: config.enabled,
@@ -597,6 +620,7 @@ async function snapshotState() {
     onboarded: !!config.onboarded,
     waitingAgent: waitingAgent && Date.now() - waitingAgent.at < 10 * 60_000 ? waitingAgent : null,
     ownCursor: config.ownCursor !== false,
+    e2e: { only: !!config.e2eOnly, fingerprint: link.e2e ? link.e2e.fingerprint() : null, error: e2eError, tokens: link.e2e ? link.e2e.pairedTokenIds() : [] },
     version: app.getVersion(),
     update: { status: update.status, version: update.version, progress: update.progress, error: update.error },
   };
@@ -703,24 +727,46 @@ function notify(title, body) {
 }
 
 // ---------------- Menus (menu bar icon + app menu) ----------------
+// Adds a fresh end-to-end pairing to an invite. The secret rides in the URL's #fragment,
+// which is never sent to a server, so the relay can't read or swap it.
+function withPairing(inv) {
+  if (!link.e2e) return inv;
+  const frag = link.e2e.createPairing({ scopes: inv.scopes, inviteId: inv.id });
+  return { ...inv, url: `${inv.url}#${frag}`, e2e: true };
+}
 function invitePromptText(inv) {
   const origin = inv.url.replace(/\/claim\/.*$/, '');
+  if (inv.e2e) {
+    return `Connect yourself to my computer with Open Use, so you can see my screen and use my apps and browser. Everything is end-to-end encrypted (post-quantum), so the relay in between can't read it.
+
+1. Pick a short name for yourself (like "Claude Code" or "Devin").
+2. Claim and pair (needs Node.js 18+). Keep the whole link, including the part after #. It works once and expires in 1 hour:
+   npx -y openuse-mcp claim '${inv.url}' "YOUR NAME"
+3. It prints how to add the MCP server for your client. For Claude Code: claude mcp add open-use -- npx -y openuse-mcp
+4. Check it works: call list_computers, then screenshot.
+
+Keys are saved in ~/.config/openuse/agent.json on your machine, never in the MCP config.${config.e2eOnly ? '' : `
+
+No Node.js? Plain setup instead (works, but not end-to-end encrypted):
+   curl -s -X POST ${inv.url.split('#')[0]} -H "Content-Type: application/json" -d '{"name":"YOUR NAME"}'
+   then add the MCP server ${origin}/mcp with the header "Authorization: Bearer <key>".`}`;
+  }
   return `Connect yourself to my computer with Open Use, so you can see my screen and use my apps and browser.
 
 1. Pick a short name for yourself (like "Claude Code" or "Devin").
 2. Claim your key. This link works once and expires in 1 hour:
-   curl -s -X POST ${inv.url} -H "Content-Type: application/json" -d '{"name":"YOUR NAME"}'
+   curl -s -X POST ${inv.url.split('#')[0]} -H "Content-Type: application/json" -d '{"name":"YOUR NAME"}'
 3. The response has "key". It is shown only once: save it right away as a secret (OPEN_USE_KEY).
 4. Add the MCP server ${origin}/mcp with the header "Authorization: Bearer <key>". The response includes the exact Claude Code command and JSON config.
 5. Check it works: call list_computers, then screenshot.
 
-Full guide (reading it doesn't use up the link): ${inv.url}
+Full guide (reading it doesn't use up the link): ${inv.url.split('#')[0]}
 Terminal shortcut: curl -fsSL ${origin}/setup.sh | sh -s -- ${inv.code} "YOUR NAME"`;
 }
 async function quickInvite() {
   if (config.server.mode !== 'cloud') { openWindow('new-key'); return; }
   try {
-    const inv = await api('POST', '/api/invites', {});
+    const inv = withPairing(await api('POST', '/api/invites', {}));
     clipboard.writeText(invitePromptText(inv));
     notify('Setup prompt copied', 'Paste it into any agent. It sets itself up and names itself. The link works once.');
   } catch (err) {
@@ -824,7 +870,7 @@ ipcMain.handle('create-token', async (_e, body) => {
   pushState();
   return r;
 });
-ipcMain.handle('revoke-token', async (_e, id) => { await api('DELETE', `/api/tokens/${id}`); pushState(); });
+ipcMain.handle('revoke-token', async (_e, id) => { await api('DELETE', `/api/tokens/${id}`); if (link.e2e) link.e2e.forgetToken(id); pushState(); });
 ipcMain.handle('disable-device', async (_e, id) => {
   if (id === config.deviceId) return setEnabled(false);
   await api('POST', `/api/devices/${id}/disable`);
@@ -860,8 +906,10 @@ ipcMain.handle('close-drag-helper', () => closeDragHelper());
 ipcMain.handle('set-own-cursor', (_e, on) => { config.ownCursor = !!on; desktop.ownCursor = !!on; saveConfig(); pushState(); });
 ipcMain.handle('create-invite', async (_e, body) => {
   if (config.server.mode !== 'cloud') throw new Error('Invites need Open Use Cloud. Switch to Cloud in Settings, or create a key instead.');
-  return api('POST', '/api/invites', body || {});
+  const inv = withPairing(await api('POST', '/api/invites', body || {}));
+  return { ...inv, prompt: invitePromptText(inv) };
 });
+ipcMain.handle('set-e2e-only', (_e, on) => { config.e2eOnly = !!on; saveConfig(); pushState(); });
 ipcMain.handle('finish-onboarding', () => { config.onboarded = true; saveConfig(); pushState(); });
 ipcMain.handle('check-updates', () => checkForUpdates(true));
 ipcMain.handle('install-update', () => installUpdate());

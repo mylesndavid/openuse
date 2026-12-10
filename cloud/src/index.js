@@ -129,6 +129,21 @@ screen, click, type, open apps and drive a browser, while they have Use switched
 
 This link works **once** and expires in about ${mins} min. Reading this page doesn't use it up.
 
+## Recommended: end-to-end encrypted setup
+
+If the link you were given contains \`#e2e=\` (this page can't see that part, by design), use it whole
+with the Open Use bridge. Your calls, the owner's screen and everything typed are then encrypted
+end to end (post-quantum: ML-KEM-768 + X25519, AES-256-GCM); this server only passes sealed boxes.
+Needs Node.js 18+.
+
+\`\`\`sh
+npx -y openuse-mcp claim '<the full link, including #e2e=...>' "YOUR NAME"
+claude mcp add open-use -- npx -y openuse-mcp
+\`\`\`
+
+Other clients: \`{ "mcpServers": { "open-use": { "command": "npx", "args": ["-y", "openuse-mcp"] } } }\`.
+Then skip to step 3. Without the \`#e2e=\` part, or without Node.js, use the plain setup below.
+
 ## 1. Claim your key (one time)
 
 Pick a short name for yourself, so the owner recognizes you (e.g. "Claude Code", "Devin", "Codex").
@@ -237,6 +252,7 @@ export class Account extends DurableObject {
           online: !!s,
           use_on: !!(s && s.a.enabled),
           capabilities: (s && s.a.info.capabilities) || d.capabilities || [],
+          e2e: d.e2e || null, // public key for end-to-end encryption (agents pin its fingerprint)
           displays: s && s.a.info.displays,
           last_seen: s ? Date.now() : d.lastSeenAt,
         };
@@ -269,7 +285,7 @@ export class Account extends DurableObject {
     return n;
   }
 
-  async callDevice(computer, tool, args, token, known) {
+  async callDevice(computer, tool, args, token, known, sealed = null) {
     const s = this.sockets().find((x) => x.a.info.id === computer.id);
     if (!s) throw new UserError(`${computer.name} is offline.`);
     if (!s.a.enabled) {
@@ -281,9 +297,9 @@ export class Account extends DurableObject {
 
     const id = rand(12);
     const started = Date.now();
-    const shown = { ...args };
+    const shown = sealed ? { encrypted: true } : { ...args };
     if (typeof shown.text === 'string' && shown.text.length > 120) shown.text = shown.text.slice(0, 117) + '…';
-    const entry = { id, at: started, tool, args: shown, agent: token.name, tokenId: token.id, computer: computer.name, computerId: computer.id, status: 'running' };
+    const entry = { id, at: started, tool, args: shown, agent: token.name, tokenId: token.id, computer: computer.name, computerId: computer.id, status: 'running', ...(sealed ? { e2e: true } : {}) };
     await this.pushActivity(entry);
 
     const finish = (status, error) => {
@@ -303,12 +319,13 @@ export class Account extends DurableObject {
         socket: s.ws,
         resolve: async (msg) => {
           clearTimeout(timer);
+          if (msg.ok && msg.e2e) { await finish('ok'); resolve({ e2e: msg.e2e }); return; }
           if (msg.ok) { await finish(msg.isError ? 'error' : 'ok'); resolve(msg.isError ? { content: msg.content, isError: true } : msg.content); }
           else { await finish('error', msg.error); reject(new UserError(msg.error || 'The computer reported an error.')); }
         },
         reject: async (err) => { clearTimeout(timer); await finish('error', err.message); reject(err); },
       });
-      s.ws.send(JSON.stringify({ type: 'call', id, tool, args, agent: { name: token.name, tokenId: token.id } }));
+      s.ws.send(JSON.stringify(sealed ? { type: 'call', id, tool, args: {}, e2e: sealed, agent: { name: token.name, tokenId: token.id } } : { type: 'call', id, tool, args, agent: { name: token.name, tokenId: token.id } }));
     });
   }
 
@@ -501,9 +518,13 @@ export class Account extends DurableObject {
         const def = lookup(name);
         if (!def) return fail(-32602, `Unknown tool: ${name}`);
         if (def.scope && !token.scopes.includes(def.scope)) return reply(toolError(`This agent key does not allow ${def.scope} control.`));
-        const invalid = validateArgs(def, args);
+        // End-to-end encrypted call: arguments are sealed for the computer, which checks them itself.
+        const sealed = params._e2e && typeof params._e2e === 'object' ? params._e2e : null;
+        if (sealed && JSON.stringify(sealed).length > 4_000_000) return reply(toolError('Encrypted call too large.'));
+        if (sealed && name === 'list_computers') return reply(toolError('list_computers is not encrypted.'));
+        const invalid = sealed ? null : validateArgs(def, args);
         if (invalid) return reply(toolError(invalid));
-        if (name === 'batch') {
+        if (name === 'batch' && !sealed) {
           // Every step must be a known tool this key is allowed to use.
           for (const [i, st] of (args.steps || []).entries()) {
             const sd = lookup(st && st.tool);
@@ -518,7 +539,8 @@ export class Account extends DurableObject {
           if (name === 'list_computers') return reply({ content: [{ type: 'text', text: JSON.stringify(await this.listComputers(token), null, 2) }] });
           const computer = await this.resolveComputer(token, args.computer);
           const { computer: _c, ...rest } = args;
-          const out = await this.callDevice(computer, name, rest, token, def);
+          const out = await this.callDevice(computer, name, sealed ? {} : rest, token, def, sealed);
+          if (out && out.e2e) return reply({ content: [{ type: 'text', text: 'End-to-end encrypted result. Connect with openuse-mcp to read it.' }], _e2e: out.e2e });
           const content = out && out.content ? out.content : out;
           return reply({ content: Array.isArray(content) && content.length ? content : [{ type: 'text', text: 'Done.' }], ...(out && out.isError ? { isError: true } : {}) });
         } catch (err) {
@@ -543,7 +565,8 @@ export class Account extends DurableObject {
       for (const s of this.sockets()) if (s.ws !== ws && s.a.info.id === info.id) s.ws.close(4000, 'Replaced by a newer connection');
       ws.serializeAttachment({ info, enabled: !!msg.enabled });
       const devices = (await this.ctx.storage.get('devices')) || {};
-      devices[info.id] = { ...devices[info.id], id: info.id, name: info.name, model: info.model, os: info.os, capabilities: info.capabilities, lastSeenAt: Date.now(), firstSeenAt: devices[info.id]?.firstSeenAt || Date.now() };
+      const e2e = msg.e2e && typeof msg.e2e.key === 'string' && msg.e2e.key.length < 4000 && /^[A-Za-z0-9_-]+$/.test(msg.e2e.key) ? msg.e2e.key : undefined;
+      devices[info.id] = { ...devices[info.id], e2e, id: info.id, name: info.name, model: info.model, os: info.os, capabilities: info.capabilities, lastSeenAt: Date.now(), firstSeenAt: devices[info.id]?.firstSeenAt || Date.now() };
       await this.ctx.storage.put('devices', devices);
       ws.send(JSON.stringify({ type: 'welcome', version: VERSION }));
       return;

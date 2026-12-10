@@ -1,0 +1,12 @@
+{
+  "name": "openuse-mcp",
+  "version": "0.1.0",
+  "description": "End-to-end encrypted (post-quantum) MCP bridge for Open Use. Lets an agent use a computer without the relay seeing anything.",
+  "license": "MIT",
+  "repository": { "type": "git", "url": "git+https://github.com/mylesndavid/openuse.git", "directory": "agent" },
+  "homepage": "https://openuse.sh",
+  "bin": { "openuse-mcp": "bin.js" },
+  "files": ["bin.js", "e2e.js", "README.md"],
+  "engines": { "node": ">=18" },
+  "dependencies": { "@noble/post-quantum": "0.8.0" }
+}
