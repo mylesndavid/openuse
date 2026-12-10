@@ -213,6 +213,39 @@ async function connect() {
 // ---------------- Calls ----------------
 const DESKTOP_TOOLS = new Set(['screenshot', 'zoom', 'click', 'move_mouse', 'drag', 'scroll', 'type_text', 'press_keys', 'open_app', 'list_windows']);
 
+const POINTER_FALLBACK = { desktop_click: { clicks: 1 }, desktop_double_click: { clicks: 2 }, desktop_triple_click: { clicks: 3 }, desktop_right_click: { clicks: 1, button: 'right' }, desktop_mouse_click: { clicks: 1 } };
+// Finds numbers x, y, width, height anywhere in the tool's JSON answer.
+function findBounds(content) {
+  const texts = (content || []).filter((c) => c.type === 'text').map((c) => c.text);
+  const walk = (o) => {
+    if (!o || typeof o !== 'object') return null;
+    if (['x', 'y', 'width', 'height'].every((k) => Number.isFinite(Number(o[k])))) return { x: +o.x, y: +o.y, width: +o.width, height: +o.height };
+    for (const v of Object.values(o)) { const b = walk(v); if (b) return b; }
+    return null;
+  };
+  for (const t of texts) { try { const b = walk(JSON.parse(t)); if (b) return b; } catch {} }
+  return null;
+}
+async function pointerFallback(tool, args) {
+  const how = POINTER_FALLBACK[tool];
+  let x, y;
+  if (tool === 'desktop_mouse_click') { const xy = String(args.xy || '').split(','); x = Number(xy[0] ?? args.x); y = Number(xy[1] ?? args.y); }
+  else {
+    const g = await agentDesktop.call('desktop_get', { ref_id: args.ref_id, property: 'bounds' });
+    const b = !g.isError && findBounds(g.content);
+    if (!b || b.width <= 0 || b.height <= 0) return null;
+    x = Math.round(b.x + b.width / 2); y = Math.round(b.y + b.height / 2);
+  }
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+  await checkHandsOff();
+  try {
+    desktop.onPointer({ kind: 'click', x, y });
+    if (desktop.ownCursor) await new Promise((res) => setTimeout(res, 380));
+    const res = await desktop.send('click', { x, y, button: args.button || how.button || 'left', clicks: Number(args.count || args.clicks) || how.clicks, modifiers: [], restore: desktop.ownCursor });
+    return { content: [{ type: 'text', text: `Clicked with the real pointer at screen point (${x}, ${y})${res && res.broughtForward ? ', after bringing its window forward' : ''}. The background click wasn't allowed for this element. Take a new snapshot to see the result.` }], isError: false };
+  } finally { lastInjectAt = Date.now(); }
+}
+
 async function runCall(msg) {
   if (msg.tool === 'batch') return runBatch(msg);
   const ax = msg.tool.startsWith('desktop_');
@@ -231,7 +264,14 @@ async function runCall(msg) {
       if (sess && sess.locked) throw new Error(`${config.deviceName}'s screen is locked, so macOS hides its apps and screenshots are black. Ask the owner to unlock it. Browser tools still work while it's locked.`);
     }
     if (ax) {
-      const r = await agentDesktop.call(msg.tool, msg.args || {});
+      let r = await agentDesktop.call(msg.tool, msg.args || {});
+      // The background tool runs strictly headless: when an element can't be pressed without
+      // the real pointer (common in browser pages), it answers POLICY_DENIED. Click it with
+      // Open Use's own pointer instead, which waits for the owner and brings the window forward.
+      if (r.isError && POINTER_FALLBACK[msg.tool] && /POLICY_DENIED/.test(errorSummary(r.content) || JSON.stringify(r.content || ''))) {
+        const fb = await pointerFallback(msg.tool, msg.args || {}).catch((err) => { console.warn('[open-use] pointer fallback failed:', err.message); return null; });
+        if (fb) r = fb;
+      }
       entry.status = r.isError ? 'error' : 'ok';
       if (r.isError) entry.error = errorSummary(r.content);
       return { content: r.content || [], isError: !!r.isError };

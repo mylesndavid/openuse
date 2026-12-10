@@ -85,6 +85,52 @@ func click(at p: CGPoint, button: String, count: Int, mods: [String]) {
     }
 }
 
+// The app window under a point, front to back, skipping Open Use's own windows.
+func windowOwner(at p: CGPoint) -> (pid: pid_t, bounds: CGRect)? {
+    guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return nil }
+    for w in list where (w[kCGWindowLayer as String] as? Int) == 0 {
+        let owner = w[kCGWindowOwnerName as String] as? String ?? ""
+        if owner == "Open Use" || owner == "Electron" { continue }
+        guard let b = w[kCGWindowBounds as String] as? [String: Any], let pid = w[kCGWindowOwnerPID as String] as? pid_t else { continue }
+        let r = CGRect(x: num(b["X"]), y: num(b["Y"]), width: num(b["Width"]), height: num(b["Height"]))
+        if r.contains(p) { return (pid, r) }
+    }
+    return nil
+}
+
+func frontPid() -> pid_t? {
+    guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return nil }
+    for w in list where (w[kCGWindowLayer as String] as? Int) == 0 {
+        if let pid = w[kCGWindowOwnerPID as String] as? pid_t, let a = NSRunningApplication(processIdentifier: pid), a.activationPolicy == .regular { return pid }
+    }
+    return nil
+}
+
+// A click on a window that isn't in front only brings it forward on macOS, so the button
+// never gets pressed. Raise that window and make its app active first, then click.
+func bringForward(at p: CGPoint) -> Bool {
+    guard let target = windowOwner(at: p), let front = frontPid(), target.pid != front else { return false }
+    let appEl = AXUIElementCreateApplication(target.pid)
+    var value: CFTypeRef?
+    if AXUIElementCopyAttributeValue(appEl, kAXWindowsAttribute as CFString, &value) == .success, let wins = value as? [AXUIElement] {
+        for w in wins {
+            var pv: CFTypeRef?, sv: CFTypeRef?
+            var pos = CGPoint.zero, size = CGSize.zero
+            if AXUIElementCopyAttributeValue(w, kAXPositionAttribute as CFString, &pv) == .success, let pv = pv { AXValueGetValue(pv as! AXValue, .cgPoint, &pos) }
+            if AXUIElementCopyAttributeValue(w, kAXSizeAttribute as CFString, &sv) == .success, let sv = sv { AXValueGetValue(sv as! AXValue, .cgSize, &size) }
+            if abs(pos.x - target.bounds.origin.x) < 4 && abs(pos.y - target.bounds.origin.y) < 4 && abs(size.width - target.bounds.width) < 4 {
+                AXUIElementPerformAction(w, kAXRaiseAction as CFString)
+                break
+            }
+        }
+    }
+    AXUIElementSetAttributeValue(appEl, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
+    NSRunningApplication(processIdentifier: target.pid)?.activate(options: [])
+    for _ in 0..<20 { if frontPid() == target.pid { break }; usleep(25_000) }
+    usleep(120_000) // let the window finish coming forward
+    return true
+}
+
 func drag(from a: CGPoint, to b: CGPoint) {
     glide(to: a)
     post(CGEvent(mouseEventSource: source, mouseType: .leftMouseDown, mouseCursorPosition: a, mouseButton: .left))
@@ -224,10 +270,13 @@ while let line = readLine() {
             // in for the click and goes straight back to where the user left it.
             let restore = (req["restore"] as? Bool) == true
             let home = currentPos()
+            let raised = (req["focus"] as? Bool) == false ? false : bringForward(at: p)
             if restore { move(to: p); usleep(12_000) } else { glide(to: p); usleep(30_000) }
             click(at: p, button: req["button"] as? String ?? "left", count: Int(num(req["clicks"], 1)), mods: req["modifiers"] as? [String] ?? [])
             if restore { usleep(15_000); CGWarpMouseCursorPosition(home); move(to: home) }
-            reply(id, true)
+            reply(id, true, ["broughtForward": raised])
+        case "focus":
+            reply(id, true, ["broughtForward": bringForward(at: p)])
         case "drag":
             let home = currentPos()
             drag(from: CGPoint(x: num(req["fromX"]), y: num(req["fromY"])), to: CGPoint(x: num(req["toX"]), y: num(req["toY"])))
